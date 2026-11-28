@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPHEAVAL — a sky that turns over</title>
+<style>
+  :root {
+    --ink: #eae5ff;
+    --faint: #a096c8;
+    --mint: #8bf5d2;
+    --amber: #ffc95c;
+    --rose: #ff8fa9;
+    --panel: rgba(13, 12, 30, 0.72);
+    --edge: rgba(158, 146, 255, 0.26);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070812; color: var(--ink); }
+  body { font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+  #game { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+
+  /* ---------- full-screen menus ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 16px; padding: 34px; text-align: center; cursor: pointer;
+    background: radial-gradient(ellipse at 50% 44%, rgba(16, 13, 40, 0.28), rgba(5, 5, 14, 0.88) 76%);
+    transition: opacity 220ms ease;
+  }
+  .screen.hidden { opacity: 0; pointer-events: none; }
+  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.44em; text-transform: uppercase; color: var(--mint); opacity: 0.8; }
+  h1 {
+    margin: 0; font-size: clamp(56px, 10.5vw, 124px); line-height: 0.9; letter-spacing: 0.055em;
+    font-weight: 800; color: #f6f2ff;
+    text-shadow: 0 0 30px rgba(139, 245, 210, 0.32), 0 7px 0 rgba(92, 70, 158, 0.35);
+  }
+  h1 .turned { display: inline-block; color: var(--amber); transform: rotate(180deg) translateY(-0.055em); }
+  .lede { margin: 0; max-width: 580px; font-size: 17px; line-height: 1.55; color: var(--faint); }
+  .lede b { color: var(--ink); font-weight: 600; }
+  .begin {
+    margin-top: 4px; padding: 13px 32px; border-radius: 999px; border: 1px solid var(--edge);
+    background: linear-gradient(180deg, rgba(139, 245, 210, 0.18), rgba(139, 245, 210, 0.03));
+    color: var(--mint); font-size: 14px; letter-spacing: 0.24em; text-transform: uppercase;
+    animation: glow 2.8s ease-in-out infinite;
+  }
+  @keyframes glow {
+    50% { box-shadow: 0 0 44px rgba(139, 245, 210, 0.32); border-color: rgba(139, 245, 210, 0.5); }
+  }
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px 18px; max-width: 740px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--faint); }
+  .controls kbd, .footnote kbd { display: inline-block; min-width: 21px; margin-right: 5px; padding: 2px 6px; border: 1px solid rgba(178, 166, 255, 0.3); border-bottom-width: 2px; border-radius: 5px; background: rgba(255, 255, 255, 0.05); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
+  .footnote { margin: 2px 0 0; font-size: 11px; letter-spacing: 0.16em; color: rgba(160, 150, 200, 0.75); }
+  .blocks { display: flex; gap: 10px; margin: 2px 0; flex-wrap: wrap; justify-content: center; }
+  .chip { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.035); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+  .chip i { width: 11px; height: 11px; border-radius: 3px; display: block; }
+  .screen h2 { margin: 0; font-size: clamp(36px, 6vw, 70px); letter-spacing: 0.045em; }
+  .screen h2.win { color: var(--amber); text-shadow: 0 0 32px rgba(255, 201, 92, 0.4); }
+  .screen h2.lose { color: var(--rose); text-shadow: 0 0 32px rgba(255, 143, 169, 0.34); }
+  .scores { display: flex; gap: 30px; margin: 2px 0 0; }
+  .scores div { display: flex; flex-direction: column; gap: 4px; }
+  .scores span { font-size: 26px; font-weight: 700; }
+  .scores small { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--faint); }
+</style>
+<style>
+  /* ---------- hud ---------- */
+  #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 1; transition: opacity 280ms; }
+  #hud.hidden { opacity: 0; }
+  .top { position: absolute; top: 16px; left: 18px; right: 18px; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .hearts { display: flex; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); }
+  .hearts i { width: 16px; height: 16px; display: block; background: var(--rose); clip-path: polygon(50% 100%, 6% 46%, 6% 24%, 22% 10%, 38% 14%, 50% 26%, 62% 14%, 78% 10%, 94% 24%, 94% 46%); filter: drop-shadow(0 0 5px rgba(255, 128, 156, 0.5)); transition: opacity 160ms, transform 160ms; }
+  .hearts i.spent { opacity: 0.15; transform: scale(0.82); filter: none; }
+  .goal { display: flex; align-items: baseline; gap: 6px; padding: 8px 15px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--faint); }
+  .goal strong { font-size: 23px; letter-spacing: 0.02em; color: var(--amber); text-shadow: 0 0 14px rgba(255, 201, 92, 0.4); }
+  .goal .of { font-size: 13px; color: rgba(255, 201, 92, 0.65); }
+  .tide { min-width: 182px; padding: 8px 13px 9px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); }
+  .tide-top { display: flex; justify-content: space-between; gap: 12px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); }
+  .tide-top b { color: var(--mint); font-weight: 600; }
+  .tide-track { margin-top: 6px; height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+  .tide-track i { display: block; height: 100%; width: 100%; transform-origin: left; background: linear-gradient(90deg, var(--mint), #a6d4ff); }
+  .tide.up .tide-track i { background: linear-gradient(90deg, var(--amber), var(--rose)); }
+  .tide.warn { border-color: rgba(255, 201, 92, 0.7); animation: throb 0.85s ease-in-out infinite; }
+  @keyframes throb { 50% { box-shadow: 0 0 20px rgba(255, 201, 92, 0.3); } }
+
+  .crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; }
+  .crosshair::before, .crosshair::after { content: ""; position: absolute; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 3px rgba(0, 0, 0, 0.8); }
+  .crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  .crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
+  .crosshair.on-target::before, .crosshair.on-target::after { background: var(--amber); }
+
+  .hotbar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 7px; padding: 7px; border-radius: 13px; background: var(--panel); border: 1px solid var(--edge); }
+  .slot { position: relative; width: 70px; height: 56px; border-radius: 8px; border: 1px solid rgba(180, 168, 255, 0.16); background: rgba(255, 255, 255, 0.03); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--faint); font-size: 8px; letter-spacing: 0.12em; }
+  .slot .swatch { width: 24px; height: 24px; border-radius: 4px; box-shadow: inset 0 -7px 9px rgba(0, 0, 0, 0.4); }
+  .slot .count { position: absolute; right: 6px; top: 3px; font-size: 12px; letter-spacing: 0; color: var(--ink); }
+  .slot .key { position: absolute; left: 6px; top: 3px; font-size: 10px; color: rgba(255, 255, 255, 0.34); }
+  .slot .name { font-size: 8px; opacity: 0.85; }
+  .slot.active { border-color: var(--amber); background: rgba(255, 201, 92, 0.09); color: var(--ink); box-shadow: 0 0 18px rgba(255, 201, 92, 0.14); }
+  .slot.empty { opacity: 0.42; }
+
+  .surge { position: absolute; right: 18px; bottom: 22px; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); }
+  .surge .pips { display: flex; gap: 5px; }
+  .surge .pips i { width: 9px; height: 9px; transform: rotate(45deg); background: var(--amber); box-shadow: 0 0 8px rgba(255, 201, 92, 0.5); }
+  .surge .pips i.spent { background: rgba(255, 255, 255, 0.14); box-shadow: none; }
+  .surge kbd { padding: 1px 5px; border: 1px solid var(--edge); border-radius: 4px; font: 10px/1.4 "Courier New", monospace; color: var(--ink); }
+
+  .nearest { position: absolute; left: 18px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
+  .nearest .arrow { display: inline-block; font-size: 14px; color: var(--amber); transition: transform 120ms linear; }
+  .nearest b { color: var(--ink); font-weight: 600; letter-spacing: 0.05em; }
+
+  .toast { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); padding: 8px 20px; border-radius: 999px; background: rgba(11, 10, 26, 0.72); border: 1px solid var(--edge); font-size: 14px; letter-spacing: 0.05em; white-space: nowrap; opacity: 0; transition: opacity 200ms; }
+  .toast.show { opacity: 1; }
+  .hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; font-size: 12px; letter-spacing: 0.08em; color: rgba(234, 229, 255, 0.68); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); transition: opacity 400ms; white-space: nowrap; }
+  .hint kbd { padding: 1px 5px; border: 1px solid rgba(180, 168, 255, 0.28); border-radius: 4px; background: rgba(255, 255, 255, 0.05); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
+
+  .damage { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 34%, rgba(255, 58, 96, 0.55) 100%); }
+  .wash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(255, 201, 92, 0.1), rgba(139, 245, 210, 0.26)); }
+  .mute { position: absolute; right: 18px; top: 82px; padding: 5px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--faint); opacity: 0; transition: opacity 200ms; }
+  .mute.show { opacity: 1; }
+  #fatal { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center; padding: 40px; background: #0a0916; color: var(--ink); font-size: 16px; line-height: 1.6; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="UPHEAVAL: mine sunshards while gravity flips between a ground island and the upside-down island above"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="top">
+    <div class="hearts" id="hearts"></div>
+    <div class="goal"><strong id="shard-count">0</strong><span class="of">/ 12</span> sunshards</div>
+    <div class="tide" id="tide">
+      <div class="tide-top"><span id="tide-name">tide falling</span><b id="tide-clock">0s</b></div>
+      <div class="tide-track"><i id="tide-fill"></i></div>
+    </div>
+  </div>
+  <div class="crosshair" id="crosshair"></div>
+  <div class="toast" id="toast"></div>
+  <div class="hint" id="hint"></div>
+  <div class="hotbar" id="hotbar"></div>
+  <div class="nearest"><span class="arrow" id="nearest-arrow">➤</span><span><b id="nearest-distance">—</b> to a shard</span></div>
+  <div class="surge"><span>surge</span><span class="pips" id="surge-pips"></span><kbd>G</kbd></div>
+  <div class="mute" id="mute-chip">sound off · M</div>
+  <div class="wash" id="flipwash"></div>
+  <div class="damage" id="damage"></div>
+</div>
+
+<section class="screen" id="screen-title">
+  <p class="eyebrow">a sky that turns over</p>
+  <h1>UPHE<span class="turned">A</span>VAL</h1>
+  <p class="lede">Twelve <b>sunshards</b> are lost across two islands — the one under your feet and the one hanging upside down above it. Mine them out, ride the tide when <b>gravity turns over</b>, and keep three hearts out of the void.</p>
+  <div class="blocks">
+    <span class="chip"><i style="background: linear-gradient(160deg, #93a2b4, #5c6a7c)"></i>slate holds</span>
+    <span class="chip"><i style="background: linear-gradient(160deg, #c08454, #6f432a)"></i>cinder falls</span>
+    <span class="chip"><i style="background: linear-gradient(160deg, #7ff0cd, #2e8f7d)"></i>bloom lights</span>
+    <span class="chip"><i style="background: linear-gradient(160deg, #ffd66f, #b97a22)"></i>shards win</span>
+  </div>
+  <div class="begin">Click to fall in</div>
+  <ul class="controls">
+    <li><kbd>WASD</kbd>walk</li>
+    <li><kbd>Mouse</kbd>look</li>
+    <li><kbd>Space</kbd>jump</li>
+    <li><kbd>Shift</kbd>run</li>
+    <li><kbd>LMB</kbd>mine</li>
+    <li><kbd>RMB</kbd>build</li>
+    <li><kbd>1–3</kbd>blocks</li>
+    <li><kbd>G</kbd>turn the tide</li>
+    <li><kbd>M</kbd>mute</li>
+  </ul>
+  <p class="footnote">seed <span id="title-seed">—</span> &nbsp;·&nbsp; best <span id="title-best">—</span></p>
+</section>
+
+<section class="screen hidden" id="screen-pause">
+  <p class="eyebrow">held between the islands</p>
+  <h2>PAUSED</h2>
+  <p class="lede">Click to keep going. The tide waits for you.</p>
+  <div class="begin">Click to resume</div>
+  <p class="footnote"><kbd>M</kbd> sound &nbsp;·&nbsp; <kbd>R</kbd> restart the run</p>
+</section>
+
+<section class="screen hidden" id="screen-won">
+  <p class="eyebrow">every shard brought home</p>
+  <h2 class="win">THE SKY IS YOURS</h2>
+  <div class="scores">
+    <div><span id="won-score">0</span><small>score</small></div>
+    <div><span id="won-time">0:00</span><small>time</small></div>
+    <div><span id="won-flips">0</span><small>flips</small></div>
+  </div>
+  <p class="lede">Best score <b id="won-best">—</b></p>
+  <div class="begin">Click to run it again</div>
+</section>
+
+<section class="screen hidden" id="screen-lost">
+  <p class="eyebrow">the void keeps what it takes</p>
+  <h2 class="lose">CAST ADRIFT</h2>
+  <div class="scores">
+    <div><span id="lost-shards">0</span><small>sunshards</small></div>
+    <div><span id="lost-time">0:00</span><small>time</small></div>
+    <div><span id="lost-score">0</span><small>score</small></div>
+  </div>
+  <p class="lede">Three hearts, given to the dark between the islands. The tide does not care.</p>
+  <div class="begin">Click to try again</div>
+</section>
+
+<div id="fatal">UPHEAVAL needs WebGL. Try a current desktop Chrome or Firefox with hardware acceleration on.</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
