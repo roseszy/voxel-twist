@@ -1,20 +1,21 @@
-// A run of UPHEAVAL. This module owns the rules and nothing else: the world, the body, the tide
-// clock, the blocks in hand, the shards carried home. Everything that happens is pushed onto an
-// event list, so the renderer, the HUD and the audio can react without the rules knowing they exist.
+// A run of UPHEAVAL. This module owns the rules and nothing else: the tide clock, the pockets of
+// blocks, the shards carried home, the hearts given to the void. Everything that happens is
+// pushed onto an event list, so the renderer, the HUD and the audio can react without the rules
+// knowing that they exist.
 import {
-  AIR,
-  BLOCKS,
+  AWARD,
   BODY,
-  HOTBAR,
-  RULES,
-  SCORING,
-  SHARD,
-  START_KIT,
+  BLOCKS,
+  EMPTY,
+  GRID,
+  POCKETS,
+  RUN,
+  START_BAG,
+  SUNSHARD,
   TICK,
-  FIELD,
 } from './config.js';
-import { createWorld } from './world.js';
 import { createPlayer } from './player.js';
+import { createWorld } from './world.js';
 
 export const TITLE = 'title';
 export const PLAYING = 'play';
@@ -22,52 +23,52 @@ export const PAUSED = 'paused';
 export const WON = 'won';
 export const LOST = 'lost';
 
-const DIG_COOLDOWN = 0.18;
-const PLACE_COOLDOWN = 0.15;
-const VOID_Y = { low: -14, high: FIELD.size + 18 };
+const DIG_PAUSE = 0.18;
+const BUILD_PAUSE = 0.15;
+const VOID_BELOW = -14;
+const VOID_ABOVE = GRID.side + 18;
 
-/** Camera forward from yaw and pitch; yaw 0 looks down -Z. */
-export function viewDirection(yaw, pitch) {
+/** Camera forward for a yaw and pitch. Yaw 0 looks down -Z. */
+export function gaze(yaw, pitch) {
   const flat = Math.cos(pitch);
   return { x: -Math.sin(yaw) * flat, y: Math.sin(pitch), z: -Math.cos(yaw) * flat };
 }
 
-export function createGame(random, seed) {
-  const world = createWorld(random);
+export function createGame(seed) {
+  const world = createWorld(seed);
   const player = createPlayer(world);
   const events = [];
   const camera = { yaw: 0, pitch: -0.08 };
-
   const run = {};
 
   function freshRun() {
     Object.assign(run, {
       mode: TITLE,
       seed,
-      time: 0,
-      gravityDown: 1,
-      tide: RULES.tideSeconds,
+      elapsed: 0,
+      down: 1,
+      tideLeft: RUN.tide,
       warned: false,
-      shardCount: 0,
-      hearts: RULES.hearts,
-      surges: RULES.surgeStart,
-      surgeCharge: 0,
+      carried: 0,
+      hearts: RUN.hearts,
+      surges: RUN.surges,
+      charge: 0,
       flips: 0,
       falls: 0,
       slot: 0,
-      inventory: { ...START_KIT },
+      bag: { ...START_BAG },
       mined: 0,
-      placed: 0,
-      message: '',
-      messageTimer: 0,
-      hint: '',
+      built: 0,
+      note: '',
+      noteLeft: 0,
+      tip: '',
       score: 0,
       hurtFlash: 0,
       flipFlash: 0,
-      digCooldown: 0,
-      placeCooldown: 0,
+      digCd: 0,
+      buildCd: 0,
       stepMeter: 0,
-      target: null,
+      aim: null,
       nearest: null,
     });
   }
@@ -77,8 +78,8 @@ export function createGame(random, seed) {
   }
 
   function say(text, seconds = 2.4) {
-    run.message = text;
-    run.messageTimer = seconds;
+    run.note = text;
+    run.noteLeft = seconds;
   }
 
   function reset() {
@@ -97,77 +98,77 @@ export function createGame(random, seed) {
     emit({ type: 'start' });
   }
 
-  function tallyScore() {
+  function addScore() {
     run.score = Math.floor(
-      run.shardCount * SCORING.shard +
-      run.hearts * SCORING.heart +
-      Math.max(0, SCORING.parTime - run.time) * SCORING.perSecond,
+      run.carried * AWARD.shard +
+      run.hearts * AWARD.heart +
+      Math.max(0, AWARD.par - run.elapsed) * AWARD.perSecond,
     );
     return run.score;
   }
 
   /** Turn the sky over. Only gravity changes its mind; the body keeps its momentum. */
   function flip(reason) {
-    run.gravityDown *= -1;
-    run.tide = RULES.tideSeconds;
+    run.down *= -1;
+    run.tideLeft = RUN.tide;
     run.warned = false;
     run.flips += 1;
     run.flipFlash = 1;
-    player.state.gravityDown = run.gravityDown;
+    player.state.down = run.down;
     player.state.grounded = false;
     player.state.coyote = 0;
-    player.vel.y = -1.3 * run.gravityDown;
+    player.vel.y = -1.3 * run.down;
     run.nearest = world.nearestShard(player.pos);
-    emit({ type: 'flip', down: run.gravityDown, reason });
+    emit({ type: 'flip', down: run.down, reason });
     say(reason === 'surge' ? 'You turned the tide yourself' : 'The tide turns!', 2.4);
   }
 
-  /** Mine the cell in the crosshair. */
+  /** Mine the cell under the crosshair. */
   function digAt(target) {
     if (!target) return false;
     const id = world.dig(target.x, target.y, target.z);
-    if (id === AIR) return false;
+    if (id === EMPTY) return false;
     run.mined += 1;
-    run.digCooldown = DIG_COOLDOWN;
+    run.digCd = DIG_PAUSE;
     emit({ type: 'break', x: target.x, y: target.y, z: target.z, id });
 
-    if (id === SHARD) {
-      run.shardCount += 1;
-      run.surgeCharge += 1;
+    if (id === SUNSHARD) {
+      run.carried += 1;
+      run.charge += 1;
       let extra = '';
-      if (run.surgeCharge >= RULES.shardsPerSurge && run.surges < RULES.surgeMax) {
-        run.surgeCharge = 0;
+      if (run.charge >= RUN.perSurge && run.surges < RUN.maxSurges) {
+        run.charge = 0;
         run.surges += 1;
         extra = ' — surge charged';
       }
-      say(`Sunshard ${run.shardCount} of ${RULES.shardGoal}${extra}`, 2.6);
+      say(`Sunshard ${run.carried} of ${RUN.shards}${extra}`, 2.6);
       emit({ type: 'pickup', x: target.x, y: target.y, z: target.z });
-      if (run.shardCount >= RULES.shardGoal) {
+      if (run.carried >= RUN.shards) {
         run.mode = WON;
-        tallyScore();
+        addScore();
         emit({ type: 'win', score: run.score });
       }
-    } else if (BLOCKS[id].placeable) {
-      run.inventory[id] = (run.inventory[id] ?? 0) + 1;
+    } else if (BLOCKS[id].carry) {
+      run.bag[id] = (run.bag[id] ?? 0) + 1;
     }
     run.nearest = world.nearestShard(player.pos);
     return true;
   }
 
-  /** Place the selected block against the face in the crosshair. */
+  /** Place the chosen pocket against the face under the crosshair. */
   function placeAt(target) {
     if (!target) return false;
-    const id = HOTBAR[run.slot];
-    if (!BLOCKS[id].placeable) return false;
-    if ((run.inventory[id] ?? 0) <= 0) return false;
+    const id = POCKETS[run.slot];
+    if (!BLOCKS[id].carry) return false;
+    if ((run.bag[id] ?? 0) <= 0) return false;
     const x = target.x + target.nx;
     const y = target.y + target.ny;
     const z = target.z + target.nz;
     if (!world.inside(x, y, z)) return false;
     if (player.overlapsCell(x, y, z)) return false;
     if (!world.place(x, y, z, id)) return false;
-    run.inventory[id] -= 1;
-    run.placed += 1;
+    run.bag[id] -= 1;
+    run.built += 1;
     emit({ type: 'place', x, y, z, id });
     return true;
   }
@@ -180,57 +181,51 @@ export function createGame(random, seed) {
     emit({ type: 'hurt', reason, hearts: run.hearts });
     if (run.hearts <= 0) {
       run.mode = LOST;
-      tallyScore();
+      addScore();
       emit({ type: 'lose', score: run.score });
       return;
     }
-    player.respawn(run.gravityDown);
+    player.respawn(run.down);
     run.nearest = world.nearestShard(player.pos);
     say('The void takes a heart', 2.4);
   }
 
   /** The single line of advice under the crosshair. */
-  function contextHint() {
-    if (run.time < 7) {
+  function advice() {
+    if (run.elapsed < 7) {
       return '<kbd>LMB</kbd> mine &nbsp; <kbd>RMB</kbd> build &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>G</kbd> turn the tide';
     }
-    if (run.shardCount === 0) return 'The amber shard on the shrine plinth is the first one';
-    if (run.tide <= RULES.tideWarning) {
-      return run.gravityDown > 0
-        ? 'The tide is turning — soon you fall <b>up</b>'
-        : 'The tide is turning — soon you fall <b>down</b>';
+    if (run.carried === 0) return 'The amber shard on the shrine plinth is the first one';
+    if (run.tideLeft <= RUN.warn) {
+      return run.down > 0 ? 'The tide is turning — soon you fall <b>up</b>' : 'The tide is turning — soon you fall <b>down</b>';
     }
-    if (run.gravityDown < 0) return 'Upside down: mine the ceiling, and mind the cinder falling upward';
+    if (run.down < 0) return 'Upside down: mine the ceiling, and mind the cinder falling upward';
     if (run.surges > 0) return 'Press <kbd>G</kbd> to turn the tide early — it costs a surge';
     return '';
   }
 
   /**
-   * One fixed simulation step. `controls` comes from the input layer in play, and from shots.js
-   * when a screenshot scene is being staged — so a staged frame is still the real game.
+   * One fixed simulation step. `controls` comes from the input layer in play, and from the
+   * screenshot stage — so a staged frame is still the real game, run by the real rules.
    */
   function step(dt, controls = {}) {
-    if (run.mode !== PLAYING) {
-      run.hurtFlash = Math.max(0, run.hurtFlash - dt * 2);
-      run.flipFlash = Math.max(0, run.flipFlash - dt * 1.2);
-      return;
-    }
-
-    run.time += dt;
     run.hurtFlash = Math.max(0, run.hurtFlash - dt * 2);
     run.flipFlash = Math.max(0, run.flipFlash - dt * 1.2);
-    run.digCooldown = Math.max(0, run.digCooldown - dt);
-    run.placeCooldown = Math.max(0, run.placeCooldown - dt);
-    if (run.messageTimer > 0) run.messageTimer = Math.max(0, run.messageTimer - dt);
+    if (run.mode !== PLAYING) return;
 
-    // The tide. It warns, then turns on its own; a surge turns it now.
-    run.tide -= dt;
-    if (!run.warned && run.tide <= RULES.tideWarning) {
+    run.elapsed += dt;
+    run.digCd = Math.max(0, run.digCd - dt);
+    run.buildCd = Math.max(0, run.buildCd - dt);
+    if (run.noteLeft > 0) run.noteLeft = Math.max(0, run.noteLeft - dt);
+
+    // The tide warns, then turns on its own; a surge turns it now.
+    run.tideLeft -= dt;
+    if (!run.warned && run.tideLeft <= RUN.warn) {
       run.warned = true;
-      emit({ type: 'warn', seconds: Math.ceil(run.tide) });
+      emit({ type: 'warn', seconds: Math.ceil(run.tideLeft) });
       say('The tide is turning…', 2);
     }
-    if (run.tide <= 0) flip('tide');
+    if (run.tideLeft <= 0) flip('tide');
     if (controls.flip && run.surges > 0) {
       run.surges -= 1;
       flip('surge');
@@ -248,11 +243,11 @@ export function createGame(random, seed) {
       wishZ /= length;
     }
 
-    const fallSpeed = player.vel.y;
+    const falling = player.vel.y;
     player.update(dt, { x: wishX, z: wishZ }, Boolean(controls.jump), Boolean(controls.sprint));
 
     if (player.state.grounded) {
-      if (Math.abs(fallSpeed) > 6) emit({ type: 'land', speed: Math.abs(fallSpeed) });
+      if (Math.abs(falling) > 6) emit({ type: 'land', speed: Math.abs(falling) });
       run.stepMeter += Math.hypot(player.vel.x, player.vel.z) * dt;
       if (run.stepMeter > 2.2) {
         run.stepMeter = 0;
@@ -262,30 +257,30 @@ export function createGame(random, seed) {
 
     // Aim, then act. Cooldowns make holding the buttons feel like work, not a machine gun.
     const pitch = controls.pitch ?? 0;
-    const aim = controls.look ?? viewDirection(yaw, pitch);
-    run.target = world.raycast(player.eye(), aim, BODY.reach);
+    const aim = controls.look ?? gaze(yaw, pitch);
+    run.aim = world.raycast(player.eye(), aim, BODY.reach);
     const wantsDig = controls.dig || controls.digHeld;
-    const wantsPlace = controls.place || controls.placeHeld;
-    if (wantsDig && run.digCooldown <= 0) digAt(run.target);
-    if (wantsPlace && run.placeCooldown <= 0 && placeAt(run.target)) {
-      run.placeCooldown = PLACE_COOLDOWN;
-      run.digCooldown = Math.max(run.digCooldown, 0.07);
+    const wantsBuild = controls.place || controls.placeHeld;
+    if (wantsDig && run.digCd <= 0) digAt(run.aim);
+    if (wantsBuild && run.buildCd <= 0 && placeAt(run.aim)) {
+      run.buildCd = BUILD_PAUSE;
+      run.digCd = Math.max(run.digCd, 0.07);
     }
 
     // Anything loose that gravity now has a grip on starts to move.
-    for (const move of world.updateLoose(dt, run.gravityDown)) emit({ type: 'crumble', ...move });
+    for (const moved of world.updateLoose(dt, run.down)) emit({ type: 'crumble', ...moved });
 
     // Off the world in either direction: the void takes a heart.
-    if (player.pos.y < VOID_Y.low || player.pos.y > VOID_Y.high) hurt('void');
+    if (player.pos.y < VOID_BELOW || player.pos.y > VOID_ABOVE) hurt('void');
 
-    if (controls.slot >= 0 && controls.slot < HOTBAR.length) run.slot = controls.slot;
+    if (controls.slot >= 0 && controls.slot < POCKETS.length) run.slot = controls.slot;
     run.nearest = world.nearestShard(player.pos);
-    run.hint = contextHint();
+    run.tip = advice();
     camera.yaw = yaw;
     camera.pitch = pitch;
   }
 
-  /** Run the simulation for a while under one set of held controls (used by screenshot staging). */
+  /** Run the simulation under one set of held controls (used by screenshot staging). */
   function advance(seconds, controls) {
     const steps = Math.round(seconds / TICK);
     for (let i = 0; i < steps; i += 1) step(TICK, controls);
@@ -307,9 +302,9 @@ export function createGame(random, seed) {
     hurt,
     digAt,
     placeAt,
-    tallyScore,
-    viewDirection,
-    targetBlock: () => (run.target ? BLOCKS[run.target.id] : null),
+    score: addScore,
+    gaze,
+    targetKind: () => (run.aim ? BLOCKS[run.aim.id] : null),
     drainEvents: () => events.splice(0, events.length),
   };
 }

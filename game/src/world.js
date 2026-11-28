@@ -1,676 +1,658 @@
-// The voxel field. One cube of 72³ cells holds both islands, the sky between them and the void
-// around them. This file generates the place, remembers every cell that is solid, moves the loose
-// cinder with gravity, finds a safe spot to stand, and answers where the player is aiming.
-import {
-  AIR,
-  BLOCKS,
-  BLOOM,
-  BODY,
-  CINDER,
-  FIELD,
-  RULES,
-  SHARD,
-  SLATE,
-} from './config.js';
-import { roughen, seeded, valueNoise, cellNoise } from './random.js';
+// The voxel field: one 72-cube of air that holds the near island, the inverted island above it,
+// the cavern under the stone, and the void around everything. This module carves all of it from
+// a seed, keeps the solid set current, pours loose cinder toward gravity, finds a safe place for
+// the body and answers what the crosshair is pointing at. It knows nothing about the run's rules.
+import { BODY, BLOCKS, BLOOM, CINDER, EMPTY, GRID, RUN, SLATE, SUNSHARD } from './config.js';
+import { createNoise, createRng, hashCell, mixNoise } from './random.js';
 
-const SIZE = FIELD.size;
-const CENTER = FIELD.center;
-const GROUND = FIELD.groundTop;
-const SKY = FIELD.skyFloor;
-const LAYER = SIZE * SIZE;
-const PLAZA_REACH = 5;
+const SIDE = GRID.side;
+const MID = GRID.mid;
+const FLOOR = GRID.floor;
+const ROOF = GRID.roof;
+const LAYER = SIDE * SIDE;
+const TERRACE_RADIUS = 5;
 
-const inBounds = (x, y, z) => x >= 0 && x < SIZE && y >= 0 && y < SIZE && z >= 0 && z < SIZE;
-const at = (x, y, z) => (y * SIZE + x) * SIZE + z;
+const inCube = (x, y, z) => x >= 0 && x < SIDE && y >= 0 && y < SIDE && z >= 0 && z < SIDE;
+const slotOf = (x, y, z) => (y * SIDE + x) * SIDE + z;
 
-/** A copy of a flat cell index back into coordinates. */
-function coordsOf(index) {
+/** Turn a flat cell index back into x, y, z. */
+function locate(index) {
   const y = Math.floor(index / LAYER);
-  const rest = index - y * LAYER;
-  const x = Math.floor(rest / SIZE);
-  return { x, y, z: rest - x * SIZE };
+  const left = index - y * LAYER;
+  const x = Math.floor(left / SIDE);
+  return { x, y, z: left - x * SIDE };
 }
 
-export function createWorld(random) {
-  const worldSeed = random.int(1, 0xfffffffe);
-  const cells = new Uint8Array(SIZE * SIZE * SIZE);
+export function createWorld(seed) {
+  const cells = new Uint8Array(SIDE * SIDE * SIDE);
   const solid = new Set();
   const loose = new Set();
   const shards = [];
   const shardCells = new Map();
-  const reserved = new Set();
-  let version = 0;
-  let looseTimer = 0;
+  const keptClear = new Set();
+  let revision = 0;
+  let settleWait = 0;
 
-  const get = (x, y, z) => (inBounds(x, y, z) ? cells[at(x, y, z)] : AIR);
-  const solidAt = (x, y, z) => {
-    const id = get(x, y, z);
-    return id !== AIR && BLOCKS[id].solid;
+  const read = (x, y, z) => (inCube(x, y, z) ? cells[slotOf(x, y, z)] : EMPTY);
+  const filled = (x, y, z) => {
+    const id = read(x, y, z);
+    return id !== EMPTY && BLOCKS[id].solid;
   };
 
-  /** Write a cell and keep the solid/loose sets in step, with no other bookkeeping. */
-  function stamp(x, y, z, id) {
-    if (!inBounds(x, y, z)) return;
-    const index = at(x, y, z);
-    cells[index] = id;
-    if (id === AIR) {
-      solid.delete(index);
-      loose.delete(index);
+  /** Write a cell and keep the bookkeeping sets honest. */
+  function store(x, y, z, id) {
+    if (!inCube(x, y, z)) return;
+    const cell = slotOf(x, y, z);
+    // Anything written over a shard without being one takes that shard out of the tally, so
+    // generation and staging can never leave a beacon floating over ordinary rock.
+    const claimed = shardCells.get(cell);
+    if (claimed && id !== SUNSHARD) {
+      claimed.gone = true;
+      shardCells.delete(cell);
+    }
+    cells[cell] = id;
+    if (id === EMPTY) {
+      solid.delete(cell);
+      loose.delete(cell);
       return;
     }
-    solid.add(index);
-    if (BLOCKS[id].loose) loose.add(index);
-    else loose.delete(index);
+    solid.add(cell);
+    if (BLOCKS[id].loose) loose.add(cell);
+    else loose.delete(cell);
   }
 
-  /** Generation and staging write here: replaces whatever was at the cell. */
+  /** A staging write: replaces whatever was there, shard included. */
   function put(x, y, z, id) {
-    if (!inBounds(x, y, z)) return false;
-    const index = at(x, y, z);
-    const held = shardCells.get(index);
-    if (held && id !== SHARD) {
-      held.taken = true;
-      shardCells.delete(index);
-    }
-    stamp(x, y, z, id);
-    version += 1;
+    if (!inCube(x, y, z)) return false;
+    store(x, y, z, id);
+    revision += 1;
     return true;
   }
 
-  /** Break a block. Returns the id removed, or AIR when the cell was already empty. */
-  function dig(x, y, z) {
-    if (!inBounds(x, y, z)) return AIR;
-    const index = at(x, y, z);
-    const id = cells[index];
-    if (id === AIR) return AIR;
-    const held = shardCells.get(index);
-    if (held) {
-      held.taken = true;
-      shardCells.delete(index);
+  /** Take a block out of the world; returns what it was, or EMPTY. */
+  function mine(x, y, z) {
+    if (!inCube(x, y, z)) return EMPTY;
+    const cell = slotOf(x, y, z);
+    const id = cells[cell];
+    if (id === EMPTY) return EMPTY;
+    const shard = shardCells.get(cell);
+    if (shard) {
+      shard.gone = true;
+      shardCells.delete(cell);
     }
-    stamp(x, y, z, AIR);
-    version += 1;
+    store(x, y, z, EMPTY);
+    revision += 1;
     return id;
   }
 
-  /** Put a block into an empty cell only; never overwrites. */
-  function place(x, y, z, id) {
-    if (!inBounds(x, y, z) || cells[at(x, y, z)] !== AIR) return false;
-    stamp(x, y, z, id);
-    version += 1;
+  /** Build into an empty cell only; a cell already holding anything is refused. */
+  function build(x, y, z, id) {
+    if (!inCube(x, y, z) || cells[slotOf(x, y, z)] !== EMPTY) return false;
+    store(x, y, z, id);
+    revision += 1;
     return true;
   }
 
   // ------------------------------------------------------------------ columns
-  /** Highest ground-island cell in a column (the hanging island lives above the limit). */
-  function groundTop(x, z, ceiling = SKY - 1) {
-    if (!inBounds(x, 0, z)) return -1;
-    for (let y = Math.min(ceiling, SIZE - 1); y >= 0; y -= 1) if (solidAt(x, y, z)) return y;
-    return -1;
-  }
-
-  /** Highest solid cell anywhere in a column, at or under `ceiling`. */
-  function columnTop(x, z, ceiling = SIZE - 1) {
-    return groundTop(x, z, ceiling);
-  }
-
-  function firstSolidAbove(x, z, from) {
-    for (let y = Math.max(0, from); y < SIZE; y += 1) if (solidAt(x, y, z)) return y;
+  /**
+   * The highest solid cell in a column at or below `ceiling`. The default stops under the
+   * hanging island, so "the ground's surface" always means the near island, never a rock
+   * tooth or a lump of cinder overhead.
+   */
+  function topAt(x, z, ceiling = ROOF - 5) {
+    if (!inCube(x, 0, z)) return -1;
+    for (let y = Math.min(ceiling, SIDE - 1); y >= 0; y -= 1) if (filled(x, y, z)) return y;
     return -1;
   }
 
   // ------------------------------------------------------------------ shards
   function addShard(x, y, z) {
-    if (!inBounds(x, y, z)) return null;
-    stamp(x, y, z, SHARD);
-    const shard = { x, y, z, taken: false };
+    if (!inCube(x, y, z)) return null;
+    store(x, y, z, SUNSHARD);
+    const shard = { x, y, z, gone: false };
     shards.push(shard);
-    shardCells.set(at(x, y, z), shard);
+    shardCells.set(slotOf(x, y, z), shard);
     return shard;
   }
 
-  /** Place a shard on the first free floor cell of a pocket, at random. */
-  function shardOnFloor(rand, cx, cy, cz, rx, ry, rz) {
+  /** Put a shard on a free floor cell inside a pocket. */
+  function shardOnFloor(rng, cx, cy, cz, rx, ry, rz) {
     for (let tries = 0; tries < 120; tries += 1) {
-      const x = cx + rand.int(-rx, rx);
-      const y = cy + rand.int(-ry, ry);
-      const z = cz + rand.int(-rz, rz);
-      if (get(x, y, z) !== AIR) continue;
-      if (!solidAt(x, y - 1, z)) continue;
-      if (solidAt(x, y + 1, z)) continue;
+      const x = cx + rng.int(-rx, rx);
+      const y = cy + rng.int(-ry, ry);
+      const z = cz + rng.int(-rz, rz);
+      if (read(x, y, z) !== EMPTY) continue;
+      if (!filled(x, y - 1, z) || filled(x, y + 1, z)) continue;
       return addShard(x, y, z);
     }
     return null;
   }
 
-  // ------------------------------------------------------------------ generation
-  function buildGround(noiseA, noiseB, noiseC) {
-    for (let x = 0; x < SIZE; x += 1) {
-      for (let z = 0; z < SIZE; z += 1) {
-        const distance = Math.hypot(x - CENTER, z - CENTER);
-        const coast = 20 + roughen(noiseA, x * 0.1, z * 0.1) * 6.5;
-        if (distance > coast) continue;
-        const edge = 1 - distance / coast;
-        // A gentle roll near the middle, a hummocky rim: the island reads as a place, not a plate.
-        const roll = (roughen(noiseB, x * 0.062 + 11, z * 0.062 + 11) - 0.5) * 4.6 * (0.25 + edge * 0.75);
-        const lip = edge * 1.4;
-        const top = GROUND + Math.round(roll + lip);
-        const depth = 3 + Math.round(edge * 7 + (roughen(noiseC, x * 0.19 + 4, z * 0.19 + 4) - 0.5) * 3);
-        for (let y = top - depth + 1; y <= top; y += 1) stamp(x, y, z, SLATE);
+  // ------------------------------------------------------------------ the near island
+  /** A noisy disc of slate with a rolled, mossy top and a skirt that reaches down. */
+  function layNearIsland(coast, roll, depth) {
+    for (let x = 0; x < SIDE; x += 1) {
+      for (let z = 0; z < SIDE; z += 1) {
+        const reach = Math.hypot(x - MID, z - MID);
+        const shoreEdge = 20 + mixNoise(coast, x * 0.1, z * 0.1) * 6.5;
+        if (reach > shoreEdge) continue;
+        const inland = 1 - reach / shoreEdge;
+        const swell = (mixNoise(roll, x * 0.062 + 11, z * 0.062 + 11) - 0.5) * 4.6 * (0.25 + inland * 0.75);
+        const lip = inland * 1.4;
+        const surface = FLOOR + Math.round(swell + lip);
+        const skirt = 3 + Math.round(inland * 7 + (mixNoise(depth, x * 0.19 + 4, z * 0.19 + 4) - 0.5) * 3);
+        for (let y = surface - skirt + 1; y <= surface; y += 1) store(x, y, z, SLATE);
       }
     }
   }
 
-  function buildSkyIsland(noiseA, noiseB) {
-    for (let x = 0; x < SIZE; x += 1) {
-      for (let z = 0; z < SIZE; z += 1) {
-        const distance = Math.hypot(x - CENTER, z - CENTER);
-        const coast = 17 + roughen(noiseA, x * 0.13 + 93, z * 0.13 + 93) * 5;
-        if (distance > coast) continue;
-        const edge = 1 - distance / coast;
-        const thickness = 2 + Math.round(edge * 8 + (roughen(noiseB, x * 0.16 + 7, z * 0.16 + 7) - 0.5) * 2);
-        for (let y = SKY; y < SKY + thickness; y += 1) stamp(x, y, z, SLATE);
+  /** The inverted island: a slab whose flat underside is a floor once the sky turns over. */
+  function hangFarIsland(coast, thickness) {
+    for (let x = 0; x < SIDE; x += 1) {
+      for (let z = 0; z < SIDE; z += 1) {
+        const reach = Math.hypot(x - MID, z - MID);
+        const shoreEdge = 17 + mixNoise(coast, x * 0.13 + 93, z * 0.13 + 93) * 5;
+        if (reach > shoreEdge) continue;
+        const inland = 1 - reach / shoreEdge;
+        const depth = 2 + Math.round(inland * 8 + (mixNoise(thickness, x * 0.16 + 7, z * 0.16 + 7) - 0.5) * 2);
+        for (let y = ROOF; y < ROOF + depth; y += 1) store(x, y, z, SLATE);
       }
     }
   }
 
   /**
-   * Level a plaza around the middle of the ground island and reserve its columns, so the shrine
-   * always sits on clean, flat stone no matter what the terrain did underneath it.
+   * Cut a level terrace out of the middle of the near island and keep its columns clear, so
+   * the shrine and the first spawn always sit on clean stone whatever the noise did beneath.
    */
-  function flattenPlaza() {
-    const tops = [];
+  function levelTerrace() {
+    const samples = [];
     for (let dx = -3; dx <= 3; dx += 1) {
       for (let dz = -3; dz <= 3; dz += 1) {
-        const top = groundTop(CENTER + dx, CENTER + dz);
-        if (top >= 0) tops.push(top);
+        const top = topAt(MID + dx, MID + dz);
+        if (top >= 0) samples.push(top);
       }
     }
-    tops.sort((a, b) => a - b);
-    const level = tops.length ? tops[Math.floor(tops.length / 2)] : GROUND;
+    samples.sort((a, b) => a - b);
+    const deck = samples.length ? samples[Math.floor(samples.length / 2)] : FLOOR;
 
-    for (let dx = -PLAZA_REACH; dx <= PLAZA_REACH; dx += 1) {
-      for (let dz = -PLAZA_REACH; dz <= PLAZA_REACH; dz += 1) {
-        if (Math.hypot(dx, dz) > PLAZA_REACH) continue;
-        const x = CENTER + dx;
-        const z = CENTER + dz;
-        reserved.add(`${x},${z}`);
-        // Lay a floor a few courses thick, then open the air above it to the sky.
-        for (let y = level - 2; y <= level; y += 1) stamp(x, y, z, SLATE);
-        for (let y = level + 1; y <= level + 7; y += 1) stamp(x, y, z, AIR);
-        // A one-block terrace down to the surrounding land, so no edge is an awkward wall.
-        if (Math.hypot(dx, dz) > PLAZA_REACH - 1.2) {
-          for (let y = level; y <= level + 7; y += 1) stamp(x, y, z, AIR);
+    for (let dx = -TERRACE_RADIUS; dx <= TERRACE_RADIUS; dx += 1) {
+      for (let dz = -TERRACE_RADIUS; dz <= TERRACE_RADIUS; dz += 1) {
+        if (Math.hypot(dx, dz) > TERRACE_RADIUS) continue;
+        const x = MID + dx;
+        const z = MID + dz;
+        keptClear.add(`${x},${z}`);
+        for (let y = deck - 2; y <= deck; y += 1) store(x, y, z, SLATE);
+        for (let y = deck + 1; y <= deck + 7; y += 1) store(x, y, z, EMPTY);
+        // Step the rim down so the terrace has no wall around it.
+        if (Math.hypot(dx, dz) > TERRACE_RADIUS - 1.2) {
+          for (let y = deck; y <= deck + 7; y += 1) store(x, y, z, EMPTY);
         }
       }
     }
-    return level;
+    return deck;
   }
 
-  /** A broad, low cavern under the ground island, with a shaft from the surface to its roof. */
-  function carveCavern(rand, plazaLevel) {
-    const cx = CENTER - 9;
-    const cy = GROUND - 7;
-    const cz = CENTER + 7;
-    const carved = new Map();
+  /** A wide low cavern under the stone, with a two-by-two shaft down from the surface. */
+  function hollowCavern(rng, deck) {
+    const cx = MID - 9;
+    const cy = FLOOR - 7;
+    const cz = MID + 7;
+    const floors = new Map();
 
     for (let x = cx - 9; x <= cx + 9; x += 1) {
       for (let y = cy - 4; y <= cy + 4; y += 1) {
         for (let z = cz - 9; z <= cz + 9; z += 1) {
           const shape = ((x - cx) / 8) ** 2 + ((y - cy) / 3.1) ** 2 + ((z - cz) / 8) ** 2;
           if (shape > 1) continue;
-          const top = groundTop(x, z);
-          if (top < plazaLevel - 4 && top < 0) continue;
-          // Never open the roof: at least three courses of stone stay overhead.
-          if (y > groundTop(x, z) - 3) continue;
-          stamp(x, y, z, AIR);
+          const top = topAt(x, z);
+          if (top < deck - 4) continue;
+          // Leave at least three courses of stone over the roof.
+          if (y > top - 3) continue;
+          store(x, y, z, EMPTY);
           const key = `${x},${z}`;
-          const known = carved.get(key);
-          if (known === undefined || y < known) carved.set(key, y);
+          const known = floors.get(key);
+          if (known === undefined || y < known) floors.set(key, y);
         }
       }
     }
 
-    // Line the floor so the cavern can never be a hole through to the void.
-    for (const [key, floor] of carved) {
+    // Line the floor so the cavern never opens through into the void.
+    for (const [key, floor] of floors) {
       const [x, z] = key.split(',').map(Number);
-      if (floor - 1 >= 0 && !solidAt(x, floor - 1, z)) stamp(x, floor - 1, z, SLATE);
-      if (floor - 2 >= 0 && !solidAt(x, floor - 2, z)) stamp(x, floor - 2, z, SLATE);
+      for (let under = 1; under <= 2; under += 1) {
+        if (floor - under >= 0 && !filled(x, floor - under, z)) store(x, floor - under, z, SLATE);
+      }
     }
 
-    // The entrance: a two-by-two shaft down from the surface, impossible to miss from above.
+    // The entrance: a shaft you can spot from above.
     const ax = cx + 5;
     const az = cz;
     for (let x = ax; x <= ax + 1; x += 1) {
       for (let z = az; z <= az + 1; z += 1) {
-        const top = groundTop(x, z);
-        for (let y = cy + 2; y <= (top < 0 ? cy + 4 : top); y += 1) stamp(x, y, z, AIR);
+        const top = topAt(x, z);
+        for (let y = cy + 2; y <= (top < 0 ? cy + 4 : top); y += 1) store(x, y, z, EMPTY);
       }
     }
 
-    // Lamps along the floor, plus a shard deep in the wall.
     for (let i = 0; i < 5; i += 1) {
-      const x = cx + rand.int(-6, 6);
-      const z = cz + rand.int(-6, 6);
-      const floor = firstSolidAbove(x, z, cy - 4);
-      if (floor >= 0 && get(x, floor + 1, z) === AIR) stamp(x, floor + 1, z, BLOOM);
+      const x = cx + rng.int(-6, 6);
+      const z = cz + rng.int(-6, 6);
+      let floor = -1;
+      for (let y = cy - 4; y < SIDE; y += 1) {
+        if (filled(x, y, z)) {
+          floor = y;
+          break;
+        }
+      }
+      if (floor >= 0 && read(x, floor + 1, z) === EMPTY) store(x, floor + 1, z, BLOOM);
     }
-    const deep = shardOnFloor(rand, cx, cy, cz, 7, 1, 7);
-    if (!deep) addShard(cx + 3, cy, cz - 2);
+    if (!shardOnFloor(rng, cx, cy, cz, 7, 1, 7)) addShard(cx + 3, cy, cz - 2);
   }
 
-  /** The spawn landmark: a slate plinth, four lamp pillars and the first shard in plain sight. */
-  function buildShrine(level) {
-    reserved.clear();
-    for (let dx = -PLAZA_REACH; dx <= PLAZA_REACH; dx += 1) {
-      for (let dz = -PLAZA_REACH; dz <= PLAZA_REACH; dz += 1) {
-        if (Math.hypot(dx, dz) <= PLAZA_REACH) reserved.add(`${CENTER + dx},${CENTER + dz}`);
-      }
-    }
-    stamp(CENTER, level + 1, CENTER, SLATE);
-    addShard(CENTER, level + 2, CENTER);
+  /** The spawn landmark: a plinth, four lamp pillars, two benches, and the first shard in view. */
+  function buildShrine(deck) {
+    store(MID, deck + 1, MID, SLATE);
+    addShard(MID, deck + 2, MID);
     for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
-      stamp(CENTER + dx, level + 1, CENTER + dz, SLATE);
-      stamp(CENTER + dx, level + 2, CENTER + dz, SLATE);
-      stamp(CENTER + dx, level + 3, CENTER + dz, BLOOM);
+      store(MID + dx, deck + 1, MID + dz, SLATE);
+      store(MID + dx, deck + 2, MID + dz, SLATE);
+      store(MID + dx, deck + 3, MID + dz, BLOOM);
     }
-    // A low rim of slate seats on the north and south edges: somewhere to stand and look out.
-    for (let dx = -2; dx <= 2; dx += 1) {
-      if (Math.abs(dx) === 2) continue;
-      stamp(CENTER + dx, level + 1, CENTER - 4, SLATE);
-      stamp(CENTER + dx, level + 1, CENTER + 4, SLATE);
+    for (let dx = -1; dx <= 1; dx += 1) {
+      store(MID + dx, deck + 1, MID - 4, SLATE);
+      store(MID + dx, deck + 1, MID + 4, SLATE);
     }
   }
 
-  /** Rock teeth hanging off the hanging island's belly, and small stacks standing on the ground. */
-  function addLandmarks(rand) {
-    // Stalactites: kept clear of the shrine column and the pod sites.
+  /** Rock teeth under the far island and boulders on the near one. */
+  function addScenery(rng) {
     for (let i = 0; i < 54; i += 1) {
-      const angle = rand.float(0, Math.PI * 2);
-      const radius = rand.float(6, 20);
-      const x = Math.round(CENTER + Math.cos(angle) * radius);
-      const z = Math.round(CENTER + Math.sin(angle) * radius);
-      if (get(x, SKY, z) !== SLATE) continue;
-      const length = rand.int(1, radius > 12 ? 3 : 2);
+      const angle = rng.between(0, Math.PI * 2);
+      const reach = rng.between(6, 20);
+      const x = Math.round(MID + Math.cos(angle) * reach);
+      const z = Math.round(MID + Math.sin(angle) * reach);
+      if (read(x, ROOF, z) !== SLATE) continue;
+      const length = rng.int(1, reach > 12 ? 3 : 2);
       for (let k = 1; k <= length; k += 1) {
-        if (get(x, SKY - k, z) !== AIR) continue;
-        stamp(x, SKY - k, z, k === length && rand.chance(0.16) ? BLOOM : SLATE);
+        if (read(x, ROOF - k, z) !== EMPTY) continue;
+        store(x, ROOF - k, z, k === length && rng.chance(0.16) ? BLOOM : SLATE);
       }
     }
 
-    // Ground boulders: climbable landmarks that make the low island feel travelled.
     for (let i = 0; i < 16; i += 1) {
-      const angle = rand.float(0, Math.PI * 2);
-      const radius = rand.float(6, 17);
-      const x = Math.round(CENTER + Math.cos(angle) * radius);
-      const z = Math.round(CENTER + Math.sin(angle) * radius);
-      if (reserved.has(`${x},${z}`)) continue;
-      const top = groundTop(x, z);
+      const angle = rng.between(0, Math.PI * 2);
+      const reach = rng.between(6, 17);
+      const x = Math.round(MID + Math.cos(angle) * reach);
+      const z = Math.round(MID + Math.sin(angle) * reach);
+      if (keptClear.has(`${x},${z}`)) continue;
+      const top = topAt(x, z);
       if (top < 0) continue;
-      const height = rand.int(1, 3);
+      const height = rng.int(1, 3);
       for (let k = 1; k <= height; k += 1) {
-        stamp(x, top + k, z, SLATE);
-        if (k === height && rand.chance(0.4)) stamp(x + 1, top + k, z, SLATE);
+        store(x, top + k, z, SLATE);
+        if (k === height && rng.chance(0.4)) store(x + 1, top + k, z, SLATE);
       }
-      if (rand.chance(0.35)) stamp(x, top + height + 1, z, BLOOM);
+      if (rng.chance(0.35)) store(x, top + height + 1, z, BLOOM);
     }
   }
 
-  /** Two flat islets in the gap, each a rest stop and the only way to a shard between the worlds. */
-  function buildIslet(ix, iy, iz, radius, rand) {
+  /** A stepping-stone islet in the gap between the islands, with a shard on it. */
+  function floatIslet(ix, iy, iz, radius, rng) {
     for (let x = ix - radius; x <= ix + radius; x += 1) {
       for (let z = iz - radius; z <= iz + radius; z += 1) {
         if (Math.hypot(x - ix, z - iz) > radius) continue;
-        stamp(x, iy, z, SLATE);
-        if (Math.hypot(x - ix, z - iz) < radius - 1 && rand.chance(0.4)) stamp(x, iy - 1, z, SLATE);
+        store(x, iy, z, SLATE);
+        if (Math.hypot(x - ix, z - iz) < radius - 1 && rng.chance(0.4)) store(x, iy - 1, z, SLATE);
       }
     }
     addShard(ix, iy + 1, iz);
-    if (rand.chance(0.6)) stamp(ix + 2, iy + 1, iz, BLOOM);
-    else stamp(ix - 2, iy + 1, iz, BLOOM);
-    stamp(ix + 1, iy + 1, iz + 2, CINDER);
-    stamp(ix - 1, iy + 1, iz - 2, CINDER);
+    store(ix + (rng.chance(0.6) ? 2 : -2), iy + 1, iz, BLOOM);
+    store(ix + 1, iy + 1, iz + 2, CINDER);
+    store(ix - 1, iy + 1, iz - 2, CINDER);
   }
 
-  /** A slate pod hanging from the ceiling with an amber heart; mine it from the ceiling floor. */
-  function buildPod(px, pz, rand) {
+  /** A slate pod hanging under the ceiling, with an amber heart you mine from below. */
+  function hangPod(px, pz, rng) {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      stamp(px + dx, SKY - 1, pz + dz, rand.chance(0.25) ? BLOOM : SLATE);
+      store(px + dx, ROOF - 1, pz + dz, rng.chance(0.25) ? BLOOM : SLATE);
     }
-    if (shards.length < RULES.shardGoal) addShard(px, SKY - 1, pz);
+    if (shards.length < RUN.shards) addShard(px, ROOF - 1, pz);
   }
 
-  /** Sunshards set into the hanging island's floor: visible from below, mined out of the ceiling. */
-  function shardInCeiling(rand) {
+  /** A sunshard set into the far island's floor, visible from far below. */
+  function shardInRoof(rng) {
     for (let tries = 0; tries < 160; tries += 1) {
-      const angle = rand.float(0, Math.PI * 2);
-      const radius = rand.float(5, 14);
-      const x = Math.round(CENTER + Math.cos(angle) * radius);
-      const z = Math.round(CENTER + Math.sin(angle) * radius);
-      if (get(x, SKY, z) !== SLATE) continue;
-      if (get(x, SKY + 1, z) === AIR) continue;
-      if (Math.abs(x - CENTER) < 2 && Math.abs(z - CENTER) < 2) continue;
-      addShard(x, SKY, z);
+      const angle = rng.between(0, Math.PI * 2);
+      const reach = rng.between(5, 14);
+      const x = Math.round(MID + Math.cos(angle) * reach);
+      const z = Math.round(MID + Math.sin(angle) * reach);
+      if (read(x, ROOF, z) !== SLATE) continue;
+      if (read(x, ROOF + 1, z) === EMPTY) continue;
+      if (Math.abs(x - MID) < 2 && Math.abs(z - MID) < 2) continue;
+      addShard(x, ROOF, z);
       return true;
     }
     return false;
   }
 
-  /** Loose cinder: pockets inside the ground, stacks on its surface, clumps under the ceiling. */
-  function seedCinder(rand) {
+  /** Loose cinder: pockets in the stone, stacks on the surface, clumps under the ceiling. */
+  function sprinkleCinder(rng) {
     for (let i = 0; i < 14; i += 1) {
-      const x = CENTER + rand.int(-15, 15);
-      const z = CENTER + rand.int(-15, 15);
-      if (reserved.has(`${x},${z}`)) continue;
-      const top = groundTop(x, z);
+      const x = MID + rng.int(-15, 15);
+      const z = MID + rng.int(-15, 15);
+      if (keptClear.has(`${x},${z}`)) continue;
+      const top = topAt(x, z);
       if (top < 6) continue;
-      const y = top - rand.int(1, 4);
+      const y = top - rng.int(1, 4);
       for (let dx = -1; dx <= 1; dx += 1) {
         for (let dz = -1; dz <= 1; dz += 1) {
           for (let dy = 0; dy <= 1; dy += 1) {
-            if (rand.chance(0.5) && get(x + dx, y + dy, z + dz) === SLATE) stamp(x + dx, y + dy, z + dz, CINDER);
+            if (rng.chance(0.5) && read(x + dx, y + dy, z + dz) === SLATE) store(x + dx, y + dy, z + dz, CINDER);
           }
         }
       }
     }
 
     for (let i = 0; i < 7; i += 1) {
-      const x = CENTER + rand.int(-16, 16);
-      const z = CENTER + rand.int(-16, 16);
-      if (reserved.has(`${x},${z}`)) continue;
-      const top = groundTop(x, z);
+      const x = MID + rng.int(-16, 16);
+      const z = MID + rng.int(-16, 16);
+      if (keptClear.has(`${x},${z}`)) continue;
+      const top = topAt(x, z);
       if (top < 1) continue;
-      const height = rand.int(2, 4);
-      for (let k = 1; k <= height; k += 1) if (get(x, top + k, z) === AIR) stamp(x, top + k, z, CINDER);
+      const height = rng.int(2, 4);
+      for (let k = 1; k <= height; k += 1) if (read(x, top + k, z) === EMPTY) store(x, top + k, z, CINDER);
     }
 
     for (let i = 0; i < 5; i += 1) {
-      const angle = rand.float(0, Math.PI * 2);
-      const radius = rand.float(8, 17);
-      const x = Math.round(CENTER + Math.cos(angle) * radius);
-      const z = Math.round(CENTER + Math.sin(angle) * radius);
-      if (get(x, SKY, z) !== SLATE) continue;
-      if (get(x, SKY - 1, z) !== AIR) continue;
-      stamp(x, SKY - 1, z, CINDER);
-      if (rand.chance(0.6) && get(x + 1, SKY - 1, z) === AIR) stamp(x + 1, SKY - 1, z, CINDER);
+      const angle = rng.between(0, Math.PI * 2);
+      const reach = rng.between(8, 17);
+      const x = Math.round(MID + Math.cos(angle) * reach);
+      const z = Math.round(MID + Math.sin(angle) * reach);
+      if (read(x, ROOF, z) !== SLATE || read(x, ROOF - 1, z) !== EMPTY) continue;
+      store(x, ROOF - 1, z, CINDER);
+      if (rng.chance(0.6) && read(x + 1, ROOF - 1, z) === EMPTY) store(x + 1, ROOF - 1, z, CINDER);
     }
   }
 
-  /** Scattered bloom on the ground, in the cave and at the islets: the only warm light at dusk. */
-  function seedBloom(rand) {
+  /** A little bloom across the near island: the only warm light in the dusk. */
+  function sprinkleBloom(rng) {
     for (let i = 0; i < 12; i += 1) {
-      const x = CENTER + rand.int(-16, 16);
-      const z = CENTER + rand.int(-16, 16);
-      if (reserved.has(`${x},${z}`)) continue;
-      const top = groundTop(x, z);
-      if (top < 0 || get(x, top + 1, z) !== AIR) continue;
-      stamp(x, top + 1, z, BLOOM);
+      const x = MID + rng.int(-16, 16);
+      const z = MID + rng.int(-16, 16);
+      if (keptClear.has(`${x},${z}`)) continue;
+      const top = topAt(x, z);
+      if (top < 0 || read(x, top + 1, z) !== EMPTY) continue;
+      store(x, top + 1, z, BLOOM);
     }
   }
 
-  /** Buried shards, one or two courses under the moss, scattered across the low island. */
-  function buryShards(rand) {
+  /** Four shards buried a course or two under the turf, spread around the near island. */
+  function buryShards(rng) {
     let buried = 0;
     for (let tries = 0; tries < 200 && buried < 4; tries += 1) {
-      const angle = rand.float(0, Math.PI * 2);
-      const radius = rand.float(5, 17);
-      const x = Math.round(CENTER + Math.cos(angle) * radius);
-      const z = Math.round(CENTER + Math.sin(angle) * radius);
-      if (reserved.has(`${x},${z}`)) continue;
-      const top = groundTop(x, z);
-      if (top < GROUND - 5) continue;
-      if (get(x, top, z) !== SLATE) continue;
+      const angle = rng.between(0, Math.PI * 2);
+      const reach = rng.between(5, 17);
+      const x = Math.round(MID + Math.cos(angle) * reach);
+      const z = Math.round(MID + Math.sin(angle) * reach);
+      if (keptClear.has(`${x},${z}`)) continue;
+      const top = topAt(x, z);
+      if (top < FLOOR - 5 || read(x, top, z) !== SLATE) continue;
       if (shards.some((s) => Math.hypot(s.x - x, s.z - z) < 4)) continue;
       addShard(x, top - 1 - (buried % 2), z);
       buried += 1;
     }
-    return buried;
   }
 
-  /** If anything above failed to land, put the missing shards wherever there is clean stone. */
-  function topUpShards(rand) {
+  /** If any pocket came up short, finish the set on clean stone. */
+  function topUpShards(rng) {
     let guard = 0;
-    while (shards.length < RULES.shardGoal && guard < 400) {
+    while (shards.filter((shard) => !shard.gone).length < RUN.shards && guard < 400) {
       guard += 1;
-      const x = CENTER + rand.int(-13, 13);
-      const z = CENTER + rand.int(-13, 13);
-      if (reserved.has(`${x},${z}`)) continue;
-      const top = groundTop(x, z);
-      if (top < 6 || get(x, top, z) !== SLATE) continue;
+      const x = MID + rng.int(-13, 13);
+      const z = MID + rng.int(-13, 13);
+      if (keptClear.has(`${x},${z}`)) continue;
+      const top = topAt(x, z);
+      if (top < 6 || read(x, top, z) !== SLATE) continue;
       if (shards.some((s) => s.x === x && s.z === z)) continue;
       addShard(x, top - 2, z);
     }
   }
 
   function generate() {
-    const rand = seeded(worldSeed);
-    const noiseCoast = valueNoise(rand.split());
-    const noiseRoll = valueNoise(rand.split());
-    const noiseDepth = valueNoise(rand.split());
-    const noiseSky = valueNoise(rand.split());
-    const noiseThickness = valueNoise(rand.split());
-
-    cells.fill(AIR);
+    cells.fill(EMPTY);
     solid.clear();
     loose.clear();
     shards.length = 0;
     shardCells.clear();
-    reserved.clear();
+    keptClear.clear();
+    settleWait = 0;
 
-    buildGround(noiseCoast, noiseRoll, noiseDepth);
-    const plazaLevel = flattenPlaza();
-    carveCavern(rand, plazaLevel);
-    buildSkyIsland(noiseSky, noiseThickness);
-    addLandmarks(rand);
-    buildShrine(plazaLevel);
+    const rng = createRng(seed);
+    const coast = createNoise(rng.fork());
+    const roll = createNoise(rng.fork());
+    const depth = createNoise(rng.fork());
+    const farCoast = createNoise(rng.fork());
+    const farDepth = createNoise(rng.fork());
 
-    buildIslet(CENTER - 15, 31, CENTER + 13, 3, rand);
-    buildIslet(CENTER + 14, 34, CENTER - 12, 3, rand);
+    layNearIsland(coast, roll, depth);
+    const deck = levelTerrace();
+    hollowCavern(rng, deck);
+    hangFarIsland(farCoast, farDepth);
+    addScenery(rng);
+    buildShrine(deck);
 
-    buildPod(CENTER - 11, CENTER - 9, rand);
-    buildPod(CENTER + 10, CENTER + 9, rand);
+    floatIslet(MID - 15, 31, MID + 13, 3, rng);
+    floatIslet(MID + 14, 34, MID - 12, 3, rng);
+    hangPod(MID - 11, MID - 9, rng);
+    hangPod(MID + 10, MID + 9, rng);
+    shardInRoof(rng);
+    shardInRoof(rng);
+    buryShards(rng);
+    sprinkleCinder(rng);
+    sprinkleBloom(rng);
+    topUpShards(rng);
 
-    shardInCeiling(rand);
-    shardInCeiling(rand);
-
-    buryShards(rand);
-    seedCinder(rand);
-    seedBloom(rand);
-    topUpShards(rand);
-
-    version += 1;
+    revision += 1;
     return shards.length;
   }
 
-  // ------------------------------------------------------------------ loose cinder
+  // ------------------------------------------------------------------ loose rubble
   /**
-   * Every loose block creeps one cell along gravity, a few times a second, so a collapse reads as
-   * a stream of rubble instead of a teleport. Returns the moves, for dust and sound.
+   * Loose cinder creeps one cell toward gravity a few times a second, so a collapse pours rather
+   * than teleports. The moves are returned so the renderer can raise dust where they fell.
    */
-  function updateLoose(dt, gravityDown) {
-    looseTimer += dt;
-    if (looseTimer < 0.085) return [];
-    looseTimer = 0;
+  function settle(dt, down) {
+    settleWait += dt;
+    if (settleWait < 0.085) return [];
+    settleWait = 0;
     if (loose.size === 0) return [];
-    // The rule layer speaks in signs (+1 down, -1 up), so read the direction, not truthiness.
-    const step = gravityDown > 0 ? -1 : 1;
+
+    const direction = down > 0 ? -1 : 1;
     const moves = [];
-    for (const index of Array.from(loose)) {
-      if (cells[index] !== CINDER) {
-        loose.delete(index);
+    for (const cell of Array.from(loose)) {
+      if (cells[cell] !== CINDER) {
+        loose.delete(cell);
         continue;
       }
-      const { x, y, z } = coordsOf(index);
-      const targetY = y + step;
-      if (!inBounds(x, targetY, z)) {
-        // Squeezed out of the field: the void swallows it.
-        cells[index] = AIR;
-        solid.delete(index);
-        loose.delete(index);
-        version += 1;
+      const { x, y, z } = locate(cell);
+      const nextY = y + direction;
+      if (!inCube(x, nextY, z)) {
+        // Pushed out of the field: the void takes it.
+        cells[cell] = EMPTY;
+        solid.delete(cell);
+        loose.delete(cell);
+        revision += 1;
         continue;
       }
-      const targetIndex = at(x, targetY, z);
-      if (cells[targetIndex] !== AIR) continue;
-      cells[index] = AIR;
-      solid.delete(index);
-      loose.delete(index);
-      cells[targetIndex] = CINDER;
-      solid.add(targetIndex);
-      loose.add(targetIndex);
-      moves.push({ x, y, z, to: targetY });
-      version += 1;
+      const target = slotOf(x, nextY, z);
+      if (cells[target] !== EMPTY) continue;
+      cells[cell] = EMPTY;
+      solid.delete(cell);
+      loose.delete(cell);
+      cells[target] = CINDER;
+      solid.add(target);
+      loose.add(target);
+      moves.push({ x, y, z, to: nextY });
+      revision += 1;
       if (moves.length >= 350) break;
     }
     return moves;
   }
 
   // ------------------------------------------------------------------ standing
-  /** Feet height of the first floor at or below `from`: the body fits two cells above it. */
-  function landingBelow(x, z, from = SKY - 1) {
-    for (let y = Math.min(SIZE - 1, from); y >= 0; y -= 1) {
-      if (!solidAt(x, y, z)) continue;
-      if (solidAt(x, y + 1, z) || solidAt(x, y + 2, z)) return -1;
+  /** Feet height of the first floor at or below `from` with two clear cells above it. */
+  function firstFloorAt(x, z, from = ROOF - 1) {
+    for (let y = Math.min(SIDE - 1, from); y >= 0; y -= 1) {
+      if (!filled(x, y, z)) continue;
+      if (filled(x, y + 1, z) || filled(x, y + 2, z)) return -1;
       return y + 1;
     }
     return -1;
   }
 
   /**
-   * Feet height when hanging from the first ceiling at or above `from`. The scan starts at the
-   * hanging island's own floor: anything lower is the underside of the ground island, which is
-   * only a ceiling when the player is caught beneath it, never a place to respawn on.
+   * Feet height when hanging from the first ceiling at or above `from`. The search starts at
+   * the far island's own underside: the near island's belly is only ever a ceiling for someone
+   * caught beneath it, never a place to respawn on.
    */
-  function landingAbove(x, z, from = SKY) {
-    for (let y = Math.min(SIZE - 1, Math.max(0, from)); y < SIZE; y += 1) {
-      if (!solidAt(x, y, z)) continue;
-      const feet = y - BODY.height;
+  function firstCeilingAt(x, z, from = ROOF) {
+    for (let y = Math.min(SIDE - 1, Math.max(0, from)); y < SIDE; y += 1) {
+      if (!filled(x, y, z)) continue;
+      const feet = y - BODY.tall;
       if (feet < 0) return -1;
-      if (solidAt(x, y - 1, z) || solidAt(x, y - 2, z)) return -1;
+      if (filled(x, y - 1, z) || filled(x, y - 2, z)) return -1;
       return feet;
     }
     return -1;
   }
 
-  /** Is a body at this position free of stone? */
+  /** Is a body-sized box at this position clear of stone? */
   function bodyClear(px, py, pz) {
-    const minX = Math.floor(px - BODY.halfWidth + 1e-3);
-    const maxX = Math.floor(px + BODY.halfWidth - 1e-3);
+    const minX = Math.floor(px - BODY.radius + 1e-3);
+    const maxX = Math.floor(px + BODY.radius - 1e-3);
     const minY = Math.floor(py + 1e-3);
-    const maxY = Math.floor(py + BODY.height - 1e-3);
-    const minZ = Math.floor(pz - BODY.halfWidth + 1e-3);
-    const maxZ = Math.floor(pz + BODY.halfWidth - 1e-3);
+    const maxY = Math.floor(py + BODY.tall - 1e-3);
+    const minZ = Math.floor(pz - BODY.radius + 1e-3);
+    const maxZ = Math.floor(pz + BODY.radius - 1e-3);
     for (let y = minY; y <= maxY; y += 1) {
       for (let x = minX; x <= maxX; x += 1) {
-        for (let z = minZ; z <= maxZ; z += 1) if (solidAt(x, y, z)) return false;
+        for (let z = minZ; z <= maxZ; z += 1) if (filled(x, y, z)) return false;
       }
     }
     return true;
   }
 
   /**
-   * A safe place to reappear when gravity points down (or up): the shrine if it is free, then a
-   * spiral of columns until one has floor and headroom on the island gravity now treats as floor.
+   * A safe place to reappear: beside the shrine first, then outward in rings, testing the
+   * island that gravity currently treats as the floor.
    */
-  function spawnPoint(gravityDown) {
-    const down = gravityDown > 0;
-    const offsets = [
+  function spotFor(down) {
+    const hanging = down < 0;
+    const spokes = [
       [4, 0], [-4, 0], [0, 4], [0, -4],
       [3, 3], [-3, 3], [3, -3], [-3, -3],
       [7, 2], [-7, 2], [2, 7], [2, -7],
     ];
     for (let ring = 0; ring < 9; ring += 1) {
-      const grow = 1 + ring * 0.85;
-      for (const [dx, dz] of offsets) {
-        const x = Math.round(CENTER + dx * grow);
-        const z = Math.round(CENTER + dz * grow);
-        const feet = down ? landingBelow(x, z) : landingAbove(x, z);
+      const spread = 1 + ring * 0.85;
+      for (const [dx, dz] of spokes) {
+        const x = Math.round(MID + dx * spread);
+        const z = Math.round(MID + dz * spread);
+        const feet = hanging ? firstCeilingAt(x, z) : firstFloorAt(x, z);
         if (feet < 0) continue;
         const px = x + 0.5;
         const pz = z + 0.5;
-        // Stand a hair above the floor, or a hair below the ceiling: the body must not be born
-        // already touching the cell gravity will press it against.
-        const py = feet + (down ? 0.01 : -0.01);
+        // Rest a hair off the surface, not pressed into the cell.
+        const py = feet + (hanging ? -0.01 : 0.01);
         if (!bodyClear(px, py, pz)) continue;
         return { x: px, y: py, z: pz };
       }
     }
-    const fallback = down ? landingBelow(CENTER + 4, CENTER) : landingAbove(CENTER + 4, CENTER);
+    const fallback = hanging ? firstCeilingAt(MID + 4, MID) : firstFloorAt(MID + 4, MID);
     return {
-      x: CENTER + 4.5,
-      y: fallback > 0 ? fallback + (down ? 0.01 : -0.01) : down ? GROUND + 3 : SKY - BODY.height - 0.1,
-      z: CENTER + 0.5,
+      x: MID + 4.5,
+      y: fallback > 0 ? fallback + (hanging ? -0.01 : 0.01) : hanging ? ROOF - BODY.tall - 0.1 : FLOOR + 3,
+      z: MID + 0.5,
     };
   }
 
   // ------------------------------------------------------------------ aiming
   /**
-   * March a ray through the grid and return the first solid cell it enters: the cell, the face it
-   * came through, and the block id. Null when nothing is within reach.
+   * March a ray cell by cell (Amanatides–Woo) and report the first solid cell it enters, with
+   * the face it came through and the block found. Null when nothing is inside `reach`.
    */
-  function raycast(origin, direction, maxDistance = BODY.reach) {
+  function cast(origin, heading, reach = BODY.reach) {
     let x = Math.floor(origin.x);
     let y = Math.floor(origin.y);
     let z = Math.floor(origin.z);
-    const stepX = Math.sign(direction.x);
-    const stepY = Math.sign(direction.y);
-    const stepZ = Math.sign(direction.z);
-    const deltaX = stepX === 0 ? Infinity : Math.abs(1 / direction.x);
-    const deltaY = stepY === 0 ? Infinity : Math.abs(1 / direction.y);
-    const deltaZ = stepZ === 0 ? Infinity : Math.abs(1 / direction.z);
-    let nextX = stepX > 0 ? (x + 1 - origin.x) / direction.x : stepX < 0 ? (origin.x - x) / -direction.x : Infinity;
-    let nextY = stepY > 0 ? (y + 1 - origin.y) / direction.y : stepY < 0 ? (origin.y - y) / -direction.y : Infinity;
-    let nextZ = stepZ > 0 ? (z + 1 - origin.z) / direction.z : stepZ < 0 ? (origin.z - z) / -direction.z : Infinity;
-    let normal = { x: 0, y: 0, z: 0 };
+    const stepX = Math.sign(heading.x);
+    const stepY = Math.sign(heading.y);
+    const stepZ = Math.sign(heading.z);
+    const unitX = stepX === 0 ? Infinity : Math.abs(1 / heading.x);
+    const unitY = stepY === 0 ? Infinity : Math.abs(1 / heading.y);
+    const unitZ = stepZ === 0 ? Infinity : Math.abs(1 / heading.z);
+    let crossX = stepX > 0 ? (x + 1 - origin.x) / heading.x : stepX < 0 ? (origin.x - x) / -heading.x : Infinity;
+    let crossY = stepY > 0 ? (y + 1 - origin.y) / heading.y : stepY < 0 ? (origin.y - y) / -heading.y : Infinity;
+    let crossZ = stepZ > 0 ? (z + 1 - origin.z) / heading.z : stepZ < 0 ? (origin.z - z) / -heading.z : Infinity;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
     let travelled = 0;
 
-    if (inBounds(x, y, z) && solidAt(x, y, z)) {
-      return { x, y, z, nx: 0, ny: 0, nz: 0, id: get(x, y, z), distance: 0 };
+    if (inCube(x, y, z) && filled(x, y, z)) {
+      return { x, y, z, nx: 0, ny: 0, nz: 0, id: read(x, y, z), distance: 0 };
     }
 
     for (let guard = 0; guard < 256; guard += 1) {
-      if (nextX <= nextY && nextX <= nextZ) {
-        travelled = nextX;
+      if (crossX <= crossY && crossX <= crossZ) {
+        travelled = crossX;
         x += stepX;
-        nextX += deltaX;
-        normal = { x: -stepX, y: 0, z: 0 };
-      } else if (nextY <= nextZ) {
-        travelled = nextY;
+        crossX += unitX;
+        sx = -stepX;
+        sy = 0;
+        sz = 0;
+      } else if (crossY <= crossZ) {
+        travelled = crossY;
         y += stepY;
-        nextY += deltaY;
-        normal = { x: 0, y: -stepY, z: 0 };
+        crossY += unitY;
+        sx = 0;
+        sy = -stepY;
+        sz = 0;
       } else {
-        travelled = nextZ;
+        travelled = crossZ;
         z += stepZ;
-        nextZ += deltaZ;
-        normal = { x: 0, y: 0, z: -stepZ };
+        crossZ += unitZ;
+        sx = 0;
+        sy = 0;
+        sz = -stepZ;
       }
-      if (travelled > maxDistance) return null;
-      if (!inBounds(x, y, z)) continue;
-      if (solidAt(x, y, z)) {
-        return { x, y, z, nx: normal.x, ny: normal.y, nz: normal.z, id: get(x, y, z), distance: travelled };
+      if (travelled > reach) return null;
+      if (!inCube(x, y, z)) continue;
+      if (filled(x, y, z)) {
+        return { x, y, z, nx: sx, ny: sy, nz: sz, id: read(x, y, z), distance: travelled };
       }
     }
     return null;
   }
 
   // ------------------------------------------------------------------ queries
-  const shadeAt = (x, y, z) => cellNoise(x, y, z, 41);
+  const tintAt = (x, y, z) => hashCell(x, y, z, 41);
 
-  function nearestShard(from) {
+  function closestShard(from) {
     let best = null;
-    let bestDistance = Infinity;
+    let shortest = Infinity;
     for (const shard of shards) {
-      if (shard.taken) continue;
+      if (shard.gone) continue;
       const distance = Math.hypot(shard.x + 0.5 - from.x, shard.y + 0.5 - from.y, shard.z + 0.5 - from.z);
-      if (distance < bestDistance) {
-        bestDistance = distance;
+      if (distance < shortest) {
+        shortest = distance;
         best = shard;
       }
     }
-    return best ? { shard: best, distance: bestDistance } : null;
+    return best ? { shard: best, distance: shortest } : null;
   }
+
+  const left = () => shards.reduce((sum, shard) => sum + (shard.gone ? 0 : 1), 0);
 
   generate();
 
@@ -678,27 +660,26 @@ export function createWorld(random) {
     cells,
     solid,
     shards,
-    tickSeed: worldSeed,
-    get,
+    seed,
+    get: read,
+    isSolid: filled,
+    inside: inCube,
     put,
-    dig,
-    place,
-    isSolid: solidAt,
-    inside: inBounds,
+    dig: mine,
+    place: build,
     generate,
-    spawnPoint,
-    landingBelow,
-    landingAbove,
+    spawnPoint: spotFor,
+    landingBelow: firstFloorAt,
+    landingAbove: firstCeilingAt,
     bodyClear,
-    updateLoose,
-    raycast,
-    shadeAt,
-    nearestShard,
-    groundTop,
-    columnTop,
-    remainingShards: () => shards.reduce((total, shard) => total + (shard.taken ? 0 : 1), 0),
+    updateLoose: settle,
+    raycast: cast,
+    shadeAt: tintAt,
+    nearestShard: closestShard,
+    groundTop: topAt,
+    remaining: left,
     get version() {
-      return version;
+      return revision;
     },
   };
 }

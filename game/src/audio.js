@@ -1,16 +1,16 @@
-// Sound, all of it generated at run time with WebAudio. No files, no fetch: a drone for the sky,
-// wind in the gap between the islands, and short synthesised hits for everything the player does.
-// Browsers only allow audio after a gesture, so every call is a silent no-op until unlock().
-import { CINDER, SHARD } from './config.js';
+// Every sound in UPHEAVAL is made here at run time: a sky drone, wind in the gap, and short hits
+// for mining, building, footsteps, pickups and the tide turning. Nothing is fetched. Browsers
+// only allow audio after a gesture, so every call is a silent no-op until unlock().
+import { SUNSHARD } from './config.js';
 
 export function createAudio() {
   let ctx = null;
-  let output = null;
-  let bedFilter = null;
-  let droneA = null;
-  let droneB = null;
+  let master = null;
+  let tideFilter = null;
+  let lowVoice = null;
+  let highVoice = null;
   let noise = null;
-  let enabled = false;
+  let ready = false;
   let muted = false;
 
   function buildNoise() {
@@ -21,59 +21,58 @@ export function createAudio() {
     return buffer;
   }
 
-  /** Create the context and the ambient bed. Safe to call on every click. */
+  /** Make the context and the ambient bed. Safe to call on every click. */
   function unlock() {
-    if (enabled) {
+    if (ready) {
       if (ctx.state === 'suspended') ctx.resume();
       return;
     }
-    const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return;
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
     try {
-      ctx = new AudioCtor();
+      ctx = new Ctor();
     } catch {
       return;
     }
-    enabled = true;
+    ready = true;
     noise = buildNoise();
 
-    output = ctx.createGain();
-    output.gain.value = muted ? 0 : 0.6;
-    output.connect(ctx.destination);
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 0.6;
+    master.connect(ctx.destination);
 
-    // The bed: two low oscillators through a slow lowpass, plus a breath of wind.
-    bedFilter = ctx.createBiquadFilter();
-    bedFilter.type = 'lowpass';
-    bedFilter.frequency.value = 300;
-    bedFilter.Q.value = 3;
+    // The bed: two low voices through a slow filter, and a breath of wind on top.
+    tideFilter = ctx.createBiquadFilter();
+    tideFilter.type = 'lowpass';
+    tideFilter.frequency.value = 300;
+    tideFilter.Q.value = 3;
     const bedGain = ctx.createGain();
     bedGain.gain.value = 0.0001;
-    bedFilter.connect(bedGain).connect(output);
+    tideFilter.connect(bedGain).connect(master);
     bedGain.gain.setTargetAtTime(0.55, ctx.currentTime, 1.8);
 
-    droneA = ctx.createOscillator();
-    droneA.type = 'sawtooth';
-    droneA.frequency.value = 55;
-    const gainA = ctx.createGain();
-    gainA.gain.value = 0.055;
-    droneA.connect(gainA).connect(bedFilter);
-    droneA.start();
+    lowVoice = ctx.createOscillator();
+    lowVoice.type = 'sawtooth';
+    lowVoice.frequency.value = 55;
+    const lowGain = ctx.createGain();
+    lowGain.gain.value = 0.055;
+    lowVoice.connect(lowGain).connect(tideFilter);
+    lowVoice.start();
 
-    droneB = ctx.createOscillator();
-    droneB.type = 'sine';
-    droneB.frequency.value = 82.4;
-    const gainB = ctx.createGain();
-    gainB.gain.value = 0.08;
-    droneB.connect(gainB).connect(bedFilter);
-    droneB.start();
+    highVoice = ctx.createOscillator();
+    highVoice.type = 'sine';
+    highVoice.frequency.value = 82.4;
+    const highGain = ctx.createGain();
+    highGain.gain.value = 0.08;
+    highVoice.connect(highGain).connect(tideFilter);
+    highVoice.start();
 
-    // A very slow breath on the filter, so the drone never sits still.
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.05;
-    const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = 110;
-    lfo.connect(lfoDepth).connect(bedFilter.frequency);
-    lfo.start();
+    const breath = ctx.createOscillator();
+    breath.frequency.value = 0.05;
+    const breathDepth = ctx.createGain();
+    breathDepth.gain.value = 110;
+    breath.connect(breathDepth).connect(tideFilter.frequency);
+    breath.start();
 
     const wind = ctx.createBufferSource();
     wind.buffer = noise;
@@ -84,120 +83,126 @@ export function createAudio() {
     windFilter.Q.value = 0.8;
     const windGain = ctx.createGain();
     windGain.gain.value = 0.03;
-    wind.connect(windFilter).connect(windGain).connect(output);
+    wind.connect(windFilter).connect(windGain).connect(master);
     wind.start();
   }
 
-  /** A pitched blip with an optional glide. */
-  function blip(freq, options = {}) {
+  /** A pitched blip, optionally gliding to another pitch. */
+  function blip(from, options = {}) {
     if (!ctx) return;
-    const { to = freq, kind = 'sine', duration = 0.15, gain = 0.15, delay = 0 } = options;
+    const { to = from, wave = 'sine', length = 0.15, level = 0.15, delay = 0 } = options;
     const start = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const envelope = ctx.createGain();
-    osc.type = kind;
-    osc.frequency.setValueAtTime(freq, start);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(24, to), start + duration);
+    osc.type = wave;
+    osc.frequency.setValueAtTime(from, start);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(24, to), start + length);
     envelope.gain.setValueAtTime(0.0001, start);
-    envelope.gain.exponentialRampToValueAtTime(gain, start + Math.min(0.02, duration * 0.3));
-    envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-    osc.connect(envelope).connect(output);
+    envelope.gain.exponentialRampToValueAtTime(level, start + Math.min(0.02, length * 0.3));
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    osc.connect(envelope).connect(master);
     osc.start(start);
-    osc.stop(start + duration + 0.03);
+    osc.stop(start + length + 0.03);
   }
 
   /** A filtered noise hit: grit, wind, impact. */
-  function burst(options = {}) {
+  function knock(options = {}) {
     if (!ctx) return;
-    const { duration = 0.1, gain = 0.15, freq = 800, kind = 'lowpass', q = 0.9, delay = 0, sweep = 0 } = options;
+    const { length = 0.1, level = 0.15, hz = 800, shape = 'lowpass', q = 0.9, delay = 0, glide = 0 } = options;
     const start = ctx.currentTime + delay;
     const source = ctx.createBufferSource();
     source.buffer = noise;
     const filter = ctx.createBiquadFilter();
-    filter.type = kind;
+    filter.type = shape;
     filter.Q.value = q;
-    filter.frequency.setValueAtTime(freq, start);
-    if (sweep !== 0) filter.frequency.exponentialRampToValueAtTime(Math.max(40, freq + sweep), start + duration);
+    filter.frequency.setValueAtTime(hz, start);
+    if (glide !== 0) filter.frequency.exponentialRampToValueAtTime(Math.max(40, hz + glide), start + length);
     const envelope = ctx.createGain();
-    envelope.gain.setValueAtTime(gain, start);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-    source.connect(filter).connect(envelope).connect(output);
+    envelope.gain.setValueAtTime(level, start);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    source.connect(filter).connect(envelope).connect(master);
     source.start(start);
-    source.stop(start + duration + 0.03);
+    source.stop(start + length + 0.03);
   }
 
   return {
     unlock,
+
     get muted() {
       return muted;
     },
+
     setMuted(value) {
       muted = Boolean(value);
-      if (output && ctx) output.gain.setTargetAtTime(muted ? 0 : 0.6, ctx.currentTime, 0.04);
+      if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : 0.6, ctx.currentTime, 0.04);
     },
 
-    /** A block breaks: a chip of noise and a low thud depending on what it was. */
+    /** A block breaks: a chip of noise and a low thud, pitched by what it was. */
     dig(id) {
-      const base = id === SHARD ? 880 : id === CINDER ? 430 : 270;
-      burst({ duration: 0.085, gain: 0.15, freq: base, sweep: -200 });
-      blip(base * 0.5, { to: base * 0.34, kind: 'square', duration: 0.07, gain: 0.045 });
-      if (id === SHARD) {
-        blip(1320, { duration: 0.5, gain: 0.05, kind: 'sine' });
-      }
+      const base = id === SUNSHARD ? 880 : id === 2 ? 430 : 270;
+      knock({ length: 0.085, level: 0.15, hz: base, glide: -200 });
+      blip(base * 0.5, { to: base * 0.34, wave: 'square', length: 0.07, level: 0.045 });
+      if (id === SUNSHARD) blip(1320, { length: 0.5, level: 0.05 });
     },
 
     place() {
-      burst({ duration: 0.07, gain: 0.09, freq: 460 });
-      blip(185, { to: 108, kind: 'triangle', duration: 0.1, gain: 0.11 });
+      knock({ length: 0.07, level: 0.09, hz: 460 });
+      blip(185, { to: 108, wave: 'triangle', length: 0.1, level: 0.11 });
     },
 
     step() {
-      burst({ duration: 0.045, gain: 0.03, freq: 330 });
+      knock({ length: 0.045, level: 0.03, hz: 330 });
     },
 
     land() {
-      burst({ duration: 0.12, gain: 0.11, freq: 230 });
-      blip(118, { to: 68, duration: 0.1, gain: 0.09 });
+      knock({ length: 0.12, level: 0.11, hz: 230 });
+      blip(118, { to: 68, length: 0.1, level: 0.09 });
     },
 
     pickup() {
-      [784, 1175, 1568].forEach((freq, i) => blip(freq, { kind: 'triangle', duration: 0.22 + i * 0.06, gain: 0.12 - i * 0.02, delay: i * 0.085 }));
-      burst({ duration: 0.5, gain: 0.035, freq: 3400, kind: 'highpass', delay: 0.04 });
+      [784, 1175, 1568].forEach((hz, i) =>
+        blip(hz, { wave: 'triangle', length: 0.22 + i * 0.06, level: 0.12 - i * 0.02, delay: i * 0.085 }),
+      );
+      knock({ length: 0.5, level: 0.035, hz: 3400, shape: 'highpass', delay: 0.04 });
     },
 
     flip() {
       // A rising swell under a low boom: the whole sky rolling over.
-      burst({ duration: 1.2, gain: 0.1, freq: 130, sweep: 1700, kind: 'bandpass', q: 1.4 });
-      blip(40, { to: 66, kind: 'sawtooth', duration: 1.1, gain: 0.14 });
-      blip(210, { to: 840, duration: 0.95, gain: 0.055, delay: 0.1 });
+      knock({ length: 1.2, level: 0.1, hz: 130, glide: 1700, shape: 'bandpass', q: 1.4 });
+      blip(40, { to: 66, wave: 'sawtooth', length: 1.1, level: 0.14 });
+      blip(210, { to: 840, length: 0.95, level: 0.055, delay: 0.1 });
     },
 
     warn() {
-      blip(660, { duration: 0.1, gain: 0.05 });
-      blip(660, { duration: 0.1, gain: 0.05, delay: 0.17 });
+      blip(660, { length: 0.1, level: 0.05 });
+      blip(660, { length: 0.1, level: 0.05, delay: 0.17 });
     },
 
     hurt() {
-      burst({ duration: 0.35, gain: 0.18, freq: 320, sweep: -220 });
-      blip(175, { to: 52, kind: 'sawtooth', duration: 0.4, gain: 0.16 });
+      knock({ length: 0.35, level: 0.18, hz: 320, glide: -220 });
+      blip(175, { to: 52, wave: 'sawtooth', length: 0.4, level: 0.16 });
     },
 
     win() {
-      [523, 659, 784, 1046, 1318].forEach((freq, i) => blip(freq, { kind: 'triangle', duration: 0.75, gain: 0.11, delay: i * 0.1 }));
-      burst({ duration: 1.4, gain: 0.04, freq: 4200, kind: 'highpass', delay: 0.25 });
+      [523, 659, 784, 1046, 1318].forEach((hz, i) =>
+        blip(hz, { wave: 'triangle', length: 0.75, level: 0.11, delay: i * 0.1 }),
+      );
+      knock({ length: 1.4, level: 0.04, hz: 4200, shape: 'highpass', delay: 0.25 });
     },
 
     lose() {
-      [392, 330, 262, 196].forEach((freq, i) => blip(freq, { to: freq * 0.94, kind: 'triangle', duration: 0.55, gain: 0.12, delay: i * 0.17 }));
-      burst({ duration: 0.9, gain: 0.07, freq: 210, sweep: -160 });
+      [392, 330, 262, 196].forEach((hz, i) =>
+        blip(hz, { to: hz * 0.94, wave: 'triangle', length: 0.55, level: 0.12, delay: i * 0.17 }),
+      );
+      knock({ length: 0.9, level: 0.07, hz: 210, glide: -160 });
     },
 
-    /** The bed leans brighter and slightly out of tune when the world is upside down. */
-    setTide(gravityDown) {
-      if (!ctx || !bedFilter) return;
-      bedFilter.frequency.setTargetAtTime(gravityDown > 0 ? 320 : 540, ctx.currentTime, 1.3);
-      if (droneA) droneA.detune.setTargetAtTime(gravityDown > 0 ? 0 : 34, ctx.currentTime, 1.3);
-      if (droneB) droneB.detune.setTargetAtTime(gravityDown > 0 ? 0 : -34, ctx.currentTime, 1.3);
+    /** The bed leans brighter and a little out of tune while the world is upside down. */
+    setTide(down) {
+      if (!ctx || !tideFilter) return;
+      tideFilter.frequency.setTargetAtTime(down > 0 ? 320 : 540, ctx.currentTime, 1.3);
+      if (lowVoice) lowVoice.detune.setTargetAtTime(down > 0 ? 0 : 34, ctx.currentTime, 1.3);
+      if (highVoice) highVoice.detune.setTargetAtTime(down > 0 ? 0 : -34, ctx.currentTime, 1.3);
     },
   };
 }

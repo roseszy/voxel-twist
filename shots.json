@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=start&seed=7" },
-  { "name": "2-shrine.jpg", "query": "?shot=play&seed=7" },
-  { "name": "3-turned.jpg", "query": "?shot=flip&seed=7" },
-  { "name": "4-void.jpg", "query": "?shot=end&seed=7" }
+  { "name": "1-cover.jpg", "scene": "start", "seed": 7, "query": "?shot=start&seed=7" },
+  { "name": "2-shrine.jpg", "scene": "play", "seed": 7, "query": "?shot=play&seed=7" },
+  { "name": "3-turned.jpg", "scene": "flip", "seed": 7, "query": "?shot=flip&seed=7" },
+  { "name": "4-void.jpg", "scene": "end", "seed": 7, "query": "?shot=end&seed=7" }
 ]

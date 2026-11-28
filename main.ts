@@ -1,35 +1,35 @@
-// UPHEAVAL's hand-in program: copy the game and its screenshots into /output and write the dossier
-// the judge reads. Node 22, standard library only; the game itself is plain static files.
+// UPHEAVAL's hand-in program. It copies the game and its screenshots into /output, then writes
+// dossier.json with the kit's buildDossier so the judge has something to read.
 //
-//   node serve.ts                  # play it at http://localhost:8080
+//   node serve.ts                                   # play at http://localhost:8080
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-//   open out/dossier.json
 //
-// Outside the grader MAKEFUN_OUTPUT_DIR stands in for /output. The caps handed to buildDossier are
-// the scorer's own: a 160 KiB source text, at most four screenshots of 256 KiB, 993 files and
-// 48 MiB under game/, and paths shorter than 1000 bytes.
-
+// Node 22, standard library only: nothing is installed before this runs, and the game itself is
+// plain static files. Outside the grader MAKEFUN_OUTPUT_DIR stands in for /output.
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const root = fileURLToPath(new URL('.', import.meta.url));
-const output = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const gameSource = join(root, 'game');
-const shotsSource = join(root, 'screenshots');
+const here = fileURLToPath(new URL('.', import.meta.url));
+const target = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const gameDir = join(here, 'game');
+const shotDir = join(here, 'screenshots');
 
-if (!existsSync(gameSource)) throw new Error('game/ is missing beside main.ts');
-if (!existsSync(shotsSource)) throw new Error('screenshots/ is missing beside main.ts');
+for (const dir of [gameDir, shotDir]) {
+  if (!existsSync(dir)) throw new Error(`${dir} is missing beside main.ts`);
+}
 
-mkdirSync(output, { recursive: true });
+mkdirSync(target, { recursive: true });
 
-// Replace rather than merge, so a stale file from an earlier run can never ride along.
-for (const name of ['game', 'screenshots']) rmSync(join(output, name), { recursive: true, force: true });
-cpSync(gameSource, join(output, 'game'), { recursive: true });
-cpSync(shotsSource, join(output, 'screenshots'), { recursive: true });
+// Start clean, so nothing from an earlier run can ride along into the entry.
+for (const name of ['game', 'screenshots']) {
+  rmSync(join(target, name), { recursive: true, force: true });
+}
+cpSync(gameDir, join(target, 'game'), { recursive: true });
+cpSync(shotDir, join(target, 'screenshots'), { recursive: true });
 
-const dossier = buildDossier(output, {
+const dossier = buildDossier(target, {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -37,5 +37,5 @@ const dossier = buildDossier(output, {
   game_path_max_bytes: 1000,
 });
 
-writeFileSync(join(output, 'dossier.json'), dossier);
-console.log(`handed in ${gameSource} -> ${output} (${dossier.length} bytes of dossier)`);
+writeFileSync(join(target, 'dossier.json'), dossier);
+console.log(`handed in ${gameDir} -> ${target} (${dossier.length} bytes of dossier)`);

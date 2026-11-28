@@ -1,98 +1,92 @@
-// The keyboard and the mouse. Pointer lock turns the mouse into a look control; held keys become
-// a movement stick and a run flag; presses that must fire once (jump, flip, mute, restart, a slot
-// change) are queued as edges and handed over by consume() exactly once per frame.
+// Keyboard and mouse. Pointer lock turns mouse motion into looking; held keys become a walk
+// stick and a sprint flag; presses that must land exactly once (jump, flip, pause, mute, a
+// pocket change) are queued and handed over by consume() once a frame.
 
 const LOOK_SPEED = 0.0022;
 const PITCH_LIMIT = Math.PI / 2 - 0.03;
-
-const BLOCKS_SCROLL = 1;
 
 export function createInput(canvas) {
   const held = new Set();
   let yaw = 0;
   let pitch = 0;
-  let locked = false;
-  let digging = false;
+  let pointerLocked = false;
+  let mining = false;
   let building = false;
+  let pending = emptyQueue();
 
-  let edge = emptyEdge();
-
-  function emptyEdge() {
+  function emptyQueue() {
     return { jump: false, dig: false, place: false, flip: false, pause: false, restart: false, mute: false, slot: -1, wheel: 0 };
   }
 
-  function notice(code) {
-    if (code === 'Space') edge.jump = true;
-    else if (code === 'KeyG') edge.flip = true;
-    else if (code === 'KeyR') edge.restart = true;
-    else if (code === 'KeyM') edge.mute = true;
-    else if (code === 'KeyP' || code === 'Escape') edge.pause = true;
-    else if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') edge.slot = Number(code.slice(-1)) - 1;
+  function enqueue(code) {
+    if (code === 'Space') pending.jump = true;
+    else if (code === 'KeyG') pending.flip = true;
+    else if (code === 'KeyR') pending.restart = true;
+    else if (code === 'KeyM') pending.mute = true;
+    else if (code === 'KeyP' || code === 'Escape') pending.pause = true;
+    else if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') pending.slot = Number(code.slice(-1)) - 1;
   }
 
-  function keyDown(event) {
+  function onKeyDown(event) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(event.code)) event.preventDefault();
-    if (!held.has(event.code)) notice(event.code);
+    if (!held.has(event.code)) enqueue(event.code);
     held.add(event.code);
   }
 
-  function keyUp(event) {
-    held.delete(event.code);
-  }
+  const onKeyUp = (event) => held.delete(event.code);
 
-  function dropEverything() {
+  function forgetHeld() {
     held.clear();
-    digging = false;
+    mining = false;
     building = false;
   }
 
-  function mouseMove(event) {
-    if (!locked) return;
+  function onMouseMove(event) {
+    if (!pointerLocked) return;
     yaw -= event.movementX * LOOK_SPEED;
-    pitch -= event.movementY * LOOK_SPEED;
-    pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
+    pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch - event.movementY * LOOK_SPEED));
   }
 
-  function mouseDown(event) {
-    if (!locked) return;
+  function onMouseDown(event) {
+    if (!pointerLocked) return;
     if (event.button === 0) {
-      digging = true;
-      edge.dig = true;
+      mining = true;
+      pending.dig = true;
     } else if (event.button === 2) {
       building = true;
-      edge.place = true;
+      pending.place = true;
     }
   }
 
-  function mouseUp(event) {
-    if (event.button === 0) digging = false;
+  function onMouseUp(event) {
+    if (event.button === 0) mining = false;
     if (event.button === 2) building = false;
   }
 
-  function wheel(event) {
-    if (!locked) return;
-    edge.wheel += Math.sign(event.deltaY) * BLOCKS_SCROLL;
+  function onWheel(event) {
+    if (!pointerLocked) return;
+    pending.wheel += Math.sign(event.deltaY);
   }
 
-  function lockChanged() {
-    const next = document.pointerLockElement === canvas;
-    // Losing the lock mid-run means the player pressed Escape: that is a pause, not a crash.
-    if (locked && !next) edge.pause = true;
-    locked = next;
-    if (!locked) {
-      digging = false;
+  function onLockChange() {
+    const nowLocked = document.pointerLockElement === canvas;
+    // Losing the lock mid-run means the player pressed Escape: pause, never crash.
+    if (pointerLocked && !nowLocked) pending.pause = true;
+    pointerLocked = nowLocked;
+    if (!nowLocked) {
+      mining = false;
       building = false;
     }
   }
 
-  window.addEventListener('keydown', keyDown);
-  window.addEventListener('keyup', keyUp);
-  window.addEventListener('blur', dropEverything);
-  document.addEventListener('mousemove', mouseMove);
-  document.addEventListener('mousedown', mouseDown);
-  document.addEventListener('mouseup', mouseUp);
-  document.addEventListener('wheel', wheel, { passive: true });
-  document.addEventListener('pointerlockchange', lockChanged);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', forgetHeld);
+  document.addEventListener('mousemove', onMouseMove);
+  document.addEventListener('mousedown', onMouseDown);
+  document.addEventListener('mouseup', onMouseUp);
+  document.addEventListener('wheel', onWheel, { passive: true });
+  document.addEventListener('pointerlockchange', onLockChange);
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
   return {
@@ -103,19 +97,23 @@ export function createInput(canvas) {
       return pitch;
     },
     get locked() {
-      return locked;
+      return pointerLocked;
     },
     get digHeld() {
-      return digging;
+      return mining;
     },
     get placeHeld() {
       return building;
     },
 
-    /** Forward/strafe in body space, each -1, 0 or 1. */
+    /** Forward and strafe in body space, each -1, 0 or 1. */
     move() {
-      const forward = (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) - (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0);
-      const strafe = (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0);
+      const forward =
+        (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) -
+        (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0);
+      const strafe =
+        (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) -
+        (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0);
       return { forward, strafe };
     },
 
@@ -123,19 +121,19 @@ export function createInput(canvas) {
       return held.has('ShiftLeft') || held.has('ShiftRight');
     },
 
-    /** Ask the browser for pointer lock; only works inside a user gesture. */
+    /** Ask for pointer lock. Only works inside a user gesture. */
     lock() {
-      if (!locked) canvas.requestPointerLock?.();
+      if (!pointerLocked) canvas.requestPointerLock?.();
     },
 
     release() {
-      if (locked) document.exitPointerLock?.();
+      if (pointerLocked) document.exitPointerLock?.();
     },
 
-    /** Hand over this frame's one-shot presses and clear them. */
+    /** Hand over this frame's one-shot presses, then clear them. */
     consume() {
-      const snapshot = edge;
-      edge = emptyEdge();
+      const snapshot = pending;
+      pending = emptyQueue();
       return snapshot;
     },
 

@@ -4,62 +4,57 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UPHEAVAL — a sky that turns over</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffc95c'/%3E%3C/svg%3E">
 <style>
   :root {
-    --ink: #eae5ff;
-    --faint: #a096c8;
+    --ink: #ece7ff;
+    --dim: #a49acb;
     --mint: #8bf5d2;
     --amber: #ffc95c;
     --rose: #ff8fa9;
-    --panel: rgba(13, 12, 30, 0.72);
+    --panel: rgba(13, 12, 30, 0.76);
     --edge: rgba(158, 146, 255, 0.26);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #070812; color: var(--ink); }
   body { font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
-  #game { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+  #view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
 
-  /* ---------- full-screen menus ---------- */
+  /* ---------- full-screen menus: the world keeps turning behind them ---------- */
   .screen {
     position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 16px; padding: 34px; text-align: center; cursor: pointer;
-    background: radial-gradient(ellipse at 50% 44%, rgba(16, 13, 40, 0.28), rgba(5, 5, 14, 0.88) 76%);
+    justify-content: center; gap: 15px; padding: 34px; text-align: center; cursor: pointer;
+    background:
+      radial-gradient(ellipse at 50% 46%, rgba(10, 9, 24, 0.18), rgba(5, 5, 14, 0.74) 74%),
+      linear-gradient(180deg, rgba(6, 6, 16, 0.35), rgba(6, 6, 16, 0) 30%);
     transition: opacity 220ms ease;
   }
   .screen.hidden { opacity: 0; pointer-events: none; }
-  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.44em; text-transform: uppercase; color: var(--mint); opacity: 0.8; }
+  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.44em; text-transform: uppercase; color: var(--mint); opacity: 0.85; }
   h1 {
     margin: 0; font-size: clamp(56px, 10.5vw, 124px); line-height: 0.9; letter-spacing: 0.055em;
-    font-weight: 800; color: #f6f2ff;
-    text-shadow: 0 0 30px rgba(139, 245, 210, 0.32), 0 7px 0 rgba(92, 70, 158, 0.35);
+    font-weight: 800; color: #f7f3ff;
+    text-shadow: 0 0 30px rgba(139, 245, 210, 0.34), 0 7px 0 rgba(92, 70, 158, 0.36);
   }
   h1 .turned { display: inline-block; color: var(--amber); transform: rotate(180deg) translateY(-0.055em); }
-  .lede { margin: 0; max-width: 580px; font-size: 17px; line-height: 1.55; color: var(--faint); }
+  .lede { margin: 0; max-width: 590px; font-size: 17px; line-height: 1.55; color: var(--dim); }
   .lede b { color: var(--ink); font-weight: 600; }
   .begin {
     margin-top: 4px; padding: 13px 32px; border-radius: 999px; border: 1px solid var(--edge);
     background: linear-gradient(180deg, rgba(139, 245, 210, 0.18), rgba(139, 245, 210, 0.03));
     color: var(--mint); font-size: 14px; letter-spacing: 0.24em; text-transform: uppercase;
-    animation: glow 2.8s ease-in-out infinite;
+    animation: breathe 2.8s ease-in-out infinite;
   }
-  @keyframes glow {
+  @keyframes breathe {
     50% { box-shadow: 0 0 44px rgba(139, 245, 210, 0.32); border-color: rgba(139, 245, 210, 0.5); }
   }
-  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px 18px; max-width: 740px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--faint); }
-  .controls kbd, .footnote kbd { display: inline-block; min-width: 21px; margin-right: 5px; padding: 2px 6px; border: 1px solid rgba(178, 166, 255, 0.3); border-bottom-width: 2px; border-radius: 5px; background: rgba(255, 255, 255, 0.05); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
-  .footnote { margin: 2px 0 0; font-size: 11px; letter-spacing: 0.16em; color: rgba(160, 150, 200, 0.75); }
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px 18px; max-width: 750px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--dim); }
+  .controls kbd, .footnote kbd, .hint kbd { display: inline-block; min-width: 21px; margin-right: 5px; padding: 2px 6px; border: 1px solid rgba(178, 166, 255, 0.3); border-bottom-width: 2px; border-radius: 5px; background: rgba(255, 255, 255, 0.05); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
+  .footnote { margin: 2px 0 0; font-size: 11px; letter-spacing: 0.16em; color: rgba(164, 154, 203, 0.78); }
   .blocks { display: flex; gap: 10px; margin: 2px 0; flex-wrap: wrap; justify-content: center; }
-  .chip { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.035); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+  .chip { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.04); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
   .chip i { width: 11px; height: 11px; border-radius: 3px; display: block; }
-  .screen h2 { margin: 0; font-size: clamp(36px, 6vw, 70px); letter-spacing: 0.045em; }
-  .screen h2.win { color: var(--amber); text-shadow: 0 0 32px rgba(255, 201, 92, 0.4); }
-  .screen h2.lose { color: var(--rose); text-shadow: 0 0 32px rgba(255, 143, 169, 0.34); }
-  .scores { display: flex; gap: 30px; margin: 2px 0 0; }
-  .scores div { display: flex; flex-direction: column; gap: 4px; }
-  .scores span { font-size: 26px; font-weight: 700; }
-  .scores small { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--faint); }
-</style>
-<style>
+
   /* ---------- hud ---------- */
   #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 1; transition: opacity 280ms; }
   #hud.hidden { opacity: 0; }
@@ -67,11 +62,11 @@
   .hearts { display: flex; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); }
   .hearts i { width: 16px; height: 16px; display: block; background: var(--rose); clip-path: polygon(50% 100%, 6% 46%, 6% 24%, 22% 10%, 38% 14%, 50% 26%, 62% 14%, 78% 10%, 94% 24%, 94% 46%); filter: drop-shadow(0 0 5px rgba(255, 128, 156, 0.5)); transition: opacity 160ms, transform 160ms; }
   .hearts i.spent { opacity: 0.15; transform: scale(0.82); filter: none; }
-  .goal { display: flex; align-items: baseline; gap: 6px; padding: 8px 15px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--faint); }
+  .goal { display: flex; align-items: baseline; gap: 6px; padding: 8px 15px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
   .goal strong { font-size: 23px; letter-spacing: 0.02em; color: var(--amber); text-shadow: 0 0 14px rgba(255, 201, 92, 0.4); }
   .goal .of { font-size: 13px; color: rgba(255, 201, 92, 0.65); }
   .tide { min-width: 182px; padding: 8px 13px 9px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); }
-  .tide-top { display: flex; justify-content: space-between; gap: 12px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); }
+  .tide-top { display: flex; justify-content: space-between; gap: 12px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
   .tide-top b { color: var(--mint); font-weight: 600; }
   .tide-track { margin-top: 6px; height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
   .tide-track i { display: block; height: 100%; width: 100%; transform-origin: left; background: linear-gradient(90deg, var(--mint), #a6d4ff); }
@@ -86,7 +81,7 @@
   .crosshair.on-target::before, .crosshair.on-target::after { background: var(--amber); }
 
   .hotbar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 7px; padding: 7px; border-radius: 13px; background: var(--panel); border: 1px solid var(--edge); }
-  .slot { position: relative; width: 70px; height: 56px; border-radius: 8px; border: 1px solid rgba(180, 168, 255, 0.16); background: rgba(255, 255, 255, 0.03); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--faint); font-size: 8px; letter-spacing: 0.12em; }
+  .slot { position: relative; width: 70px; height: 56px; border-radius: 8px; border: 1px solid rgba(180, 168, 255, 0.16); background: rgba(255, 255, 255, 0.03); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--dim); font-size: 8px; letter-spacing: 0.12em; }
   .slot .swatch { width: 24px; height: 24px; border-radius: 4px; box-shadow: inset 0 -7px 9px rgba(0, 0, 0, 0.4); }
   .slot .count { position: absolute; right: 6px; top: 3px; font-size: 12px; letter-spacing: 0; color: var(--ink); }
   .slot .key { position: absolute; left: 6px; top: 3px; font-size: 10px; color: rgba(255, 255, 255, 0.34); }
@@ -94,30 +89,38 @@
   .slot.active { border-color: var(--amber); background: rgba(255, 201, 92, 0.09); color: var(--ink); box-shadow: 0 0 18px rgba(255, 201, 92, 0.14); }
   .slot.empty { opacity: 0.42; }
 
-  .surge { position: absolute; right: 18px; bottom: 22px; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); }
+  .surge { position: absolute; right: 18px; bottom: 22px; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
   .surge .pips { display: flex; gap: 5px; }
   .surge .pips i { width: 9px; height: 9px; transform: rotate(45deg); background: var(--amber); box-shadow: 0 0 8px rgba(255, 201, 92, 0.5); }
   .surge .pips i.spent { background: rgba(255, 255, 255, 0.14); box-shadow: none; }
   .surge kbd { padding: 1px 5px; border: 1px solid var(--edge); border-radius: 4px; font: 10px/1.4 "Courier New", monospace; color: var(--ink); }
 
-  .nearest { position: absolute; left: 18px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
+  .nearest { position: absolute; left: 18px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
   .nearest .arrow { display: inline-block; font-size: 14px; color: var(--amber); transition: transform 120ms linear; }
   .nearest b { color: var(--ink); font-weight: 600; letter-spacing: 0.05em; }
 
-  .toast { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); padding: 8px 20px; border-radius: 999px; background: rgba(11, 10, 26, 0.72); border: 1px solid var(--edge); font-size: 14px; letter-spacing: 0.05em; white-space: nowrap; opacity: 0; transition: opacity 200ms; }
+  .toast { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); padding: 8px 20px; border-radius: 999px; background: rgba(11, 10, 26, 0.74); border: 1px solid var(--edge); font-size: 14px; letter-spacing: 0.05em; white-space: nowrap; opacity: 0; transition: opacity 200ms; }
   .toast.show { opacity: 1; }
-  .hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; font-size: 12px; letter-spacing: 0.08em; color: rgba(234, 229, 255, 0.68); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); transition: opacity 400ms; white-space: nowrap; }
-  .hint kbd { padding: 1px 5px; border: 1px solid rgba(180, 168, 255, 0.28); border-radius: 4px; background: rgba(255, 255, 255, 0.05); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
+  .hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; font-size: 12px; letter-spacing: 0.08em; color: rgba(236, 231, 255, 0.7); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); transition: opacity 400ms; white-space: nowrap; }
 
   .damage { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 34%, rgba(255, 58, 96, 0.55) 100%); }
   .wash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(255, 201, 92, 0.1), rgba(139, 245, 210, 0.26)); }
-  .mute { position: absolute; right: 18px; top: 82px; padding: 5px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--faint); opacity: 0; transition: opacity 200ms; }
+  .mute { position: absolute; right: 18px; top: 82px; padding: 5px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); opacity: 0; transition: opacity 200ms; }
   .mute.show { opacity: 1; }
+
+  .screen h2 { margin: 0; font-size: clamp(36px, 6vw, 70px); letter-spacing: 0.045em; }
+  .screen h2.win { color: var(--amber); text-shadow: 0 0 32px rgba(255, 201, 92, 0.4); }
+  .screen h2.lose { color: var(--rose); text-shadow: 0 0 32px rgba(255, 143, 169, 0.34); }
+  .scores { display: flex; gap: 30px; margin: 2px 0 0; }
+  .scores div { display: flex; flex-direction: column; gap: 4px; }
+  .scores span { font-size: 26px; font-weight: 700; }
+  .scores small { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); }
+
   #fatal { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center; padding: 40px; background: #0a0916; color: var(--ink); font-size: 16px; line-height: 1.6; text-align: center; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="UPHEAVAL: mine sunshards while gravity flips between a ground island and the upside-down island above"></canvas>
+<canvas id="view" aria-label="UPHEAVAL: mine sunshards while gravity flips between a ground island and the upside-down island above"></canvas>
 
 <div id="hud" class="hidden">
   <div class="top">
@@ -192,7 +195,7 @@
     <div><span id="lost-time">0:00</span><small>time</small></div>
     <div><span id="lost-score">0</span><small>score</small></div>
   </div>
-  <p class="lede">Three hearts, given to the dark between the islands. The tide does not care.</p>
+  <p class="lede">Three hearts, given to the dark between the islands.</p>
   <div class="begin">Click to try again</div>
 </section>
 

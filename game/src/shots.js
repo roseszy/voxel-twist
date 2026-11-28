@@ -1,25 +1,39 @@
 // The scenes behind ?shot=start|play|flip|end&seed=N. Each one builds the real world from the
-// seed, then sets up a situation through the game's own state and world edits. main.js paints the
-// result and raises window.__shotReady, so every screenshot is a real render of the real game.
-import { BLOOM, CINDER, FIELD, SLATE } from './config.js';
-import { LOST, PLAYING, TITLE, viewDirection } from './game.js';
+// seed and sets a situation through the game's own state and world edits. main.js then paints
+// the result and raises window.__shotReady, so every screenshot is a real render of the game.
+import { BLOOM, CINDER, EMPTY, GRID, SLATE } from './config.js';
+import { LOST, PLAYING, TITLE, gaze } from './game.js';
 
-const CENTER = FIELD.center;
-const SURFACE = FIELD.groundTop;
-const CEILING = FIELD.skyFloor;
+const MID = GRID.mid;
+const SURFACE = GRID.floor;
+const CEILING = GRID.roof;
 
-/** Put the body on the island gravity treats as the floor, at a column. */
-function stand(game, x, z, gravityDown) {
-  const { world, player } = game;
-  const feet = gravityDown > 0 ? world.landingBelow(x, z) : world.landingAbove(x, z);
-  // Hanging from a ceiling, the feet sit just below it; standing on a floor, just above it.
-  const y = feet > 0 ? feet + (gravityDown > 0 ? 0.02 : -0.02) : SURFACE + 3;
-  player.spawn({ x: x + 0.5, y, z: z + 0.5 }, gravityDown);
-  game.run.gravityDown = gravityDown;
-  player.state.gravityDown = gravityDown;
+/** Clear loose scenery out of the camera's way, so a staged shot is not a wall of cinder. */
+function clearLoft(world, cx, cy, cz, radius) {
+  const span = Math.ceil(radius);
+  for (let dx = -span; dx <= span; dx += 1) {
+    for (let dy = -span; dy <= span; dy += 1) {
+      for (let dz = -span; dz <= span; dz += 1) {
+        if (Math.hypot(dx, dy, dz) > radius) continue;
+        const id = world.get(cx + dx, cy + dy, cz + dz);
+        if (id === CINDER || id === BLOOM) world.put(cx + dx, cy + dy, cz + dz, EMPTY);
+      }
+    }
+  }
 }
 
-/** Point the camera at a world position and put the aim highlight there. */
+/** Stand the body on whichever island gravity calls the floor, at a column. */
+function stand(game, x, z, down) {
+  const { world, player } = game;
+  const feet = down > 0 ? world.landingBelow(x, z) : world.landingAbove(x, z);
+  // Hanging from a ceiling the feet sit just below it; standing on a floor, just above it.
+  const y = feet > 0 ? feet + (down > 0 ? 0.02 : -0.02) : SURFACE + 3;
+  player.spawn({ x: x + 0.5, y, z: z + 0.5 }, down);
+  game.run.down = down;
+  player.state.down = down;
+}
+
+/** Point the camera at a world position, and put the aim highlight there. */
 function face(game, x, y, z) {
   const eye = game.player.eye();
   const dx = x - eye.x;
@@ -29,125 +43,129 @@ function face(game, x, y, z) {
   const pitch = Math.atan2(dy, Math.hypot(dx, dz));
   game.camera.yaw = yaw;
   game.camera.pitch = pitch;
-  game.run.target = game.world.raycast(eye, viewDirection(yaw, pitch));
+  game.run.aim = game.world.raycast(eye, gaze(yaw, pitch));
 }
 
-function titleScene(game) {
+function coverScene(game) {
   game.reset();
   game.run.mode = TITLE;
 }
 
-/** The shrine from just off its terrace, with a walkway, a mine pit and a cinder stack in view. */
-function playScene(game) {
+/** The shrine terrace from just off it: a walkway, a fresh pit, cinder and lamps. */
+function shrineScene(game) {
   const { world, player, run } = game;
   game.reset();
   run.mode = PLAYING;
 
-  const x = CENTER + 9;
-  const z = CENTER + 5;
-  // The low island's surface, not the hanging island far overhead.
-  const level = world.groundTop(x, z);
+  // Stand east of the shrine, off the terrace, looking up the steps at the plinth.
+  const x = MID + 10;
+  const z = MID;
+  const floor = world.groundTop(x, z);
+  const plaza = world.groundTop(MID, MID);
 
-  // A slate walkway three blocks long, reaching toward the shrine terrace.
-  for (let step = 0; step <= 3; step += 1) {
-    world.put(x - step, level, z, SLATE);
-    world.put(x - step, level, z + 1, SLATE);
-  }
-  // A cinder stack waiting for the tide, and a lamp at the walkway's end.
-  world.put(x - 2, level + 1, z - 1, CINDER);
-  world.put(x - 2, level + 2, z - 1, CINDER);
-  world.put(x - 1, level + 1, z - 1, CINDER);
-  world.put(x - 3, level + 1, z + 1, BLOOM);
-  world.put(x - 4, level + 1, z + 2, BLOOM);
+  // A slate step built underfoot, lifting the view just over the terrace rim.
+  world.put(x, floor + 1, z, SLATE);
+  world.put(x, floor + 2, z, SLATE);
+  // A slate ramp in from the east, and cinder stacked where the tide will take it.
+  world.put(MID + 5, floor + 1, MID - 3, SLATE);
+  world.put(MID + 6, floor + 1, MID - 3, SLATE);
+  world.put(MID + 5, floor + 2, MID - 3, SLATE);
+  world.put(MID + 6, floor + 1, MID + 4, CINDER);
 
-  // A freshly dug pit beside the walkway: the block economy, shown.
-  for (let dx = 1; dx <= 2; dx += 1) {
-    for (let dz = 0; dz <= 1; dz += 1) {
-      world.dig(x + dx, level, z + dz);
-      world.dig(x + dx, level - 1, z + dz);
+  // A freshly dug pit in the ground on the way in.
+  for (let dx = 0; dx <= 1; dx += 1) {
+    for (let dz = 1; dz <= 2; dz += 1) {
+      world.dig(MID + 5 + dx, world.groundTop(MID + 5 + dx, MID + dz), MID + dz);
     }
   }
-  world.put(x + 2, level + 1, z - 1, CINDER);
 
   stand(game, x, z, 1);
-  run.shardCount = 4;
+  // Keep the sightline clean of whatever loose scenery the seed put in front of the camera.
+  clearLoft(world, x, floor, z, 8.5);
+
+  run.carried = 4;
   run.hearts = 2;
   run.flips = 1;
-  run.time = 118;
-  run.tide = 23;
+  run.elapsed = 118;
+  run.tideLeft = 23;
   run.surges = 1;
-  run.surgeCharge = 1;
+  run.charge = 1;
   run.mined = 31;
-  run.placed = 17;
-  run.inventory = { 1: 9, 2: 5, 3: 2 };
-  run.message = 'Sunshard 4 of 12';
-  run.messageTimer = 5;
+  run.built = 17;
+  run.bag = { [SLATE]: 9, [CINDER]: 5, [BLOOM]: 2 };
+  run.note = 'Sunshard 4 of 12';
+  run.noteLeft = 5;
   run.nearest = world.nearestShard(player.pos);
-  run.hint = 'Press <kbd>G</kbd> to turn the tide early — it costs a surge';
-  face(game, CENTER, level + 2, CENTER);
+  run.tip = 'Press <kbd>G</kbd> to turn the tide early — it costs a surge';
+  face(game, MID, plaza + 3, MID);
 }
 
-/** The hanging island from its own floor: the twist at work, the ground island far below. */
-function flipScene(game) {
+/**
+ * The tide just turned: caught in the gap between the islands, the near island below, the far
+ * island's underside above, and cinder already falling the wrong way.
+ */
+function turnedScene(game) {
   const { world, player, run } = game;
   game.reset();
   run.mode = PLAYING;
 
-  const px = CENTER - 5;
-  const pz = CENTER + 8;
+  const px = MID - 21.5;
+  const pz = MID + 1.5;
 
-  // A slate shelf grown out of the ceiling, with lamps at its far end.
-  for (let dx = 0; dx <= 4; dx += 1) {
-    world.put(px + dx, CEILING - 1, pz + 1, dx === 4 ? BLOOM : SLATE);
+  // A bite taken out of the near island's rim, and cinder drifting up toward the ceiling.
+  for (let i = 0; i < 4; i += 1) {
+    world.put(MID - 13 + i, 33 + i, MID - 2 + (i % 3), CINDER);
+    world.put(MID - 10 + i, 26 + i * 2, MID + 5 - i, CINDER);
   }
-  world.put(px + 2, CEILING - 1, pz, BLOOM);
-  world.put(px + 1, CEILING - 2, pz + 1, CINDER);
-  world.put(px, CEILING - 2, pz + 1, CINDER);
-  // Mine a bite out of the ceiling right where the player can see it.
-  world.dig(px + 3, CEILING, pz);
-  world.dig(px + 4, CEILING, pz);
+  world.dig(MID - 16, 21, MID - 2);
+  world.dig(MID - 15, 21, MID - 1);
+  world.put(MID - 16, 24, MID + 6, SLATE);
+  world.put(MID - 15, 24, MID + 6, SLATE);
 
-  stand(game, px, pz, -1);
-  run.shardCount = 7;
+  player.spawn({ x: px, y: 32.6, z: pz }, -1);
+  run.down = -1;
+  run.carried = 7;
   run.hearts = 2;
   run.flips = 2;
-  run.time = 271;
-  run.tide = 12;
-  run.flipFlash = 0.3;
+  run.elapsed = 271;
+  run.tideLeft = 34;
+  run.flipFlash = 0.35;
   run.mined = 64;
-  run.placed = 21;
-  run.inventory = { 1: 13, 2: 4, 3: 3 };
-  run.message = 'Tide rising';
-  run.messageTimer = 4;
+  run.built = 21;
+  run.bag = { [SLATE]: 13, [CINDER]: 4, [BLOOM]: 3 };
+  run.note = 'The tide turns!';
+  run.noteLeft = 4;
   run.nearest = world.nearestShard(player.pos);
-  run.hint = 'Upside down: mine the ceiling, and mind the cinder falling upward';
-  // Look down the shaft of sky at the shrine and the low island.
-  face(game, CENTER - 2, SURFACE + 2, CENTER);
-  player.state.gravityDown = -1;
+  run.tip = 'Upside down: mine the ceiling, and mind the cinder falling upward';
+
+  clearLoft(world, Math.round(px), 34, Math.round(pz), 6);
+  face(game, MID, 33, MID);
+  player.state.down = -1;
 }
 
-/** Lost: out in the void, looking back up at both islands, the run's score on the screen. */
-function endScene(game) {
+/** Lost: fallen away between the islands, both still hanging over the run's last score. */
+function voidScene(game) {
   const { player, run } = game;
   game.reset();
   run.mode = LOST;
   run.hearts = 0;
-  run.shardCount = 9;
+  run.carried = 9;
   run.flips = 3;
   run.falls = 3;
-  run.time = 347;
+  run.elapsed = 347;
   run.hurtFlash = 1;
-  game.tallyScore();
-  player.spawn({ x: CENTER + 5.5, y: -16, z: CENTER + 3.5 }, 1);
-  game.camera.yaw = 0.42;
-  game.camera.pitch = 1.02;
+  game.score();
+  // Caught in the gap between the islands, falling, looking across at both.
+  player.spawn({ x: MID - 24, y: 28.4, z: MID + 24 }, 1);
+  game.camera.yaw = -0.785;
+  game.camera.pitch = 0.02;
 }
 
 /** Set the game to the named scene; anything unrecognised falls back to the title. */
 export function stageShot(name, game) {
-  if (name === 'play') playScene(game);
-  else if (name === 'flip') flipScene(game);
-  else if (name === 'end') endScene(game);
-  else titleScene(game);
+  if (name === 'play') shrineScene(game);
+  else if (name === 'flip') turnedScene(game);
+  else if (name === 'end') voidScene(game);
+  else coverScene(game);
   return game;
 }

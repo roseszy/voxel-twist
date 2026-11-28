@@ -1,99 +1,97 @@
-// UPHEAVAL — tuning and data.
+// UPHEAVAL — one place for every constant the rest of the game reads.
 //
-// Everything that decides how the game feels lives here: the four block kinds, the size of the
-// voxel field and where its two islands sit, the run's rules, the body's numbers and the dusk
-// palette. No module state, no logic: just the numbers the other files read.
+// The grid is a single cube of air. Inside it sit the near island (where you start), the far
+// island hanging overhead, and the dark between them. This file says what the cells can be, how
+// big each island is, what a run is worth, and how the body moves. It holds no logic at all.
 
 // ---------------------------------------------------------------------------
-// Blocks
+// Cell contents
 // ---------------------------------------------------------------------------
-// Ids are small on purpose: the world is a Uint8Array and 0 means open air.
-export const AIR = 0;
-export const SLATE = 1; // the load-bearing stone of both islands
-export const CINDER = 2; // loose rubble, pulled whichever way gravity points
-export const BLOOM = 3; // a mint crystal lamp
-export const SHARD = 4; // a sunshard: what a run is measured in
+export const EMPTY = 0;
+export const SLATE = 1;
+export const CINDER = 2;
+export const BLOOM = 3;
+export const SUNSHARD = 4;
 
-// `row` is the block's band in the painted texture atlas. `dust` is the colour of the chips that
-// fly when it breaks. `loose` blocks obey gravity; `placeable` ones can go back into the world.
+// Every block kind describes itself once. `row` is its band in the painted atlas; `loose`
+// means gravity drags it; `carry` means it can go into the bag and come out again.
 export const BLOCKS = {
   [SLATE]: {
-    name: 'Slate',
-    label: 'SLATE',
+    label: 'Slate',
+    code: 'SLATE',
     row: 0,
     solid: true,
     loose: false,
-    placeable: true,
-    dust: [0x8d9aab, 0x6f7d90, 0xb2bfcb],
+    carry: true,
+    grit: [0x8f9cab, 0x707e90, 0xb4c1cd],
   },
   [CINDER]: {
-    name: 'Cinder',
-    label: 'CINDER',
+    label: 'Cinder',
+    code: 'CINDER',
     row: 1,
     solid: true,
     loose: true,
-    placeable: true,
-    dust: [0xa96c40, 0x7f4b2c, 0xcd8f55],
+    carry: true,
+    grit: [0xaa6d41, 0x804c2d, 0xce9056],
   },
   [BLOOM]: {
-    name: 'Bloom',
-    label: 'BLOOM',
+    label: 'Bloom',
+    code: 'BLOOM',
     row: 2,
     solid: true,
     loose: false,
-    placeable: true,
-    dust: [0x94f8d4, 0x54b89e, 0xdafff0],
-    glow: 0x8bf5d2,
+    carry: true,
+    grit: [0x95f9d5, 0x55b99f, 0xdbfff1],
+    shine: 0x8bf5d2,
   },
-  [SHARD]: {
-    name: 'Sunshard',
-    label: 'SHARD',
+  [SUNSHARD]: {
+    label: 'Sunshard',
+    code: 'SHARD',
     row: 3,
     solid: true,
     loose: false,
-    placeable: false,
-    dust: [0xffcb5e, 0xfff2b6, 0xda9033],
-    glow: 0xffc95c,
+    carry: false,
+    grit: [0xffcc5f, 0xfff3b7, 0xdb9134],
+    shine: 0xffc95c,
   },
 };
 
-// The three slots at the bottom of the screen, in slot-key order.
-export const HOTBAR = [SLATE, CINDER, BLOOM];
+// The three pockets at the bottom of the screen, left to right.
+export const POCKETS = [SLATE, CINDER, BLOOM];
 
 // ---------------------------------------------------------------------------
-// The field
+// The world cube
 // ---------------------------------------------------------------------------
-// One cube of air big enough to hold both islands and the sky between them.
-export const FIELD = {
-  size: 72,
-  center: 36,
-  /** Ordinary walking level of the low island. */
-  groundTop: 20,
-  /** Underside of the hanging island: its floor once gravity turns over. */
-  skyFloor: 44,
+export const GRID = {
+  side: 72,
+  mid: 36,
+  // Walking height of the near island's terrace.
+  floor: 20,
+  // The underside of the hanging island: a floor when the sky is upside down.
+  roof: 44,
 };
 
 // ---------------------------------------------------------------------------
-// The run
+// One run
 // ---------------------------------------------------------------------------
-export const RULES = {
-  shardGoal: 12,
+export const RUN = {
+  shards: 12,
   hearts: 3,
-  /** Seconds between automatic gravity flips. */
-  tideSeconds: 40,
-  /** How long before a flip the HUD starts to blink. */
-  tideWarning: 6,
-  surgeStart: 1,
-  surgeMax: 3,
-  /** Sunshards needed to charge one more surge. */
-  shardsPerSurge: 4,
+  // Seconds of calm between automatic turns of the tide.
+  tide: 40,
+  // How long before the turn the HUD starts calling it out.
+  warn: 6,
+  surges: 1,
+  maxSurges: 3,
+  // Shards needed before a fourth surge is earned.
+  perSurge: 4,
 };
 
-export const SCORING = {
+export const AWARD = {
   shard: 100,
   heart: 150,
-  /** Seconds after which the clock no longer adds anything. */
-  parTime: 900,
+  // The run pays for speed only up to this many seconds.
+  par: 900,
   perSecond: 2,
 };
 
@@ -101,51 +99,50 @@ export const SCORING = {
 // The body
 // ---------------------------------------------------------------------------
 export const BODY = {
-  halfWidth: 0.3,
-  height: 1.75,
-  eyeHeight: 1.58,
-  walkSpeed: 4.7,
-  runSpeed: 6.2,
-  groundAccel: 48,
-  airAccel: 16,
-  airControl: 0.6,
+  radius: 0.3,
+  tall: 1.75,
+  eye: 1.58,
+  walk: 4.7,
+  sprint: 6.2,
+  accelGround: 48,
+  accelAir: 10,
   gravity: 25,
-  jumpSpeed: 8.2,
+  leap: 8.2,
   maxFall: 34,
   reach: 5.5,
-  coyoteTime: 0.1,
-  /** Tallest ledge the body climbs without jumping. */
-  stepHeight: 0.65,
+  coyote: 0.1,
+  // The tallest lip the body climbs without a jump.
+  step: 0.65,
 };
 
-// What you land with: enough slate to bridge a gap, enough cinder to watch it fall.
-export const START_KIT = { [SLATE]: 16, [CINDER]: 8, [BLOOM]: 0 };
+// What you start holding: enough slate to bridge, enough cinder to watch it drop.
+export const START_BAG = { [SLATE]: 16, [CINDER]: 8, [BLOOM]: 0 };
 
 // ---------------------------------------------------------------------------
-// Persistence keys
+// Remembered between visits
 // ---------------------------------------------------------------------------
-export const STORAGE = {
+export const STORE = {
   best: 'upheaval.best.v1',
   mute: 'upheaval.muted.v1',
 };
 
 // ---------------------------------------------------------------------------
-// Look
+// Light and colour
 // ---------------------------------------------------------------------------
-// The sky is a dusk seen from underneath: indigo overhead, a rose band at the horizon and a
-// cool bounce coming back up off the void.
-export const PALETTE = {
-  skyTop: 0x0b1030,
-  skyMid: 0x33255a,
-  skyLow: 0x93566a,
-  horizon: 0xd98a72,
-  fog: 0x2b2148,
-  fogDensity: 0.0055,
-  sunLight: 0xffe7c2,
-  bounceLight: 0x8a95ff,
-  handLight: 0xffd9ab,
+// Dusk from below: indigo above, a rose seam on the horizon, and a cold bounce coming up out
+// of the void to keep the underside of the hanging island readable.
+export const SHADES = {
+  zenith: 0x0a0f2b,
+  middle: 0x2c2450,
+  below: 0x6e4e66,
+  seam: 0xc9907c,
+  fog: 0x272040,
+  fogAmount: 0.0055,
+  sun: 0xffe7c2,
+  bounce: 0x9aa6ff,
+  lamp: 0xffd9ab,
   void: 0x070813,
 };
 
-// The simulation runs at a fixed tick; rendering is free to run faster.
+// The rules tick sixty times a second; the picture runs as fast as the screen allows.
 export const TICK = 1 / 60;

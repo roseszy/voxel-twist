@@ -1,8 +1,7 @@
-// Boot and the loop. Parse the address, build the world from its seed, then either play (fixed
-// simulation ticks under a free-running render) or stage the ?shot= scene and raise
+// Boot and the loop. Read the address, build the world from its seed, then either play — fixed
+// simulation ticks under a free-running picture — or stage the ?shot= scene and raise
 // window.__shotReady once it has actually painted.
-import { STORAGE, TICK } from './config.js';
-import { seeded } from './random.js';
+import { STORE, TICK } from './config.js';
 import { createGame, LOST, PAUSED, PLAYING, TITLE, WON } from './game.js';
 import { createInput } from './input.js';
 import { createRenderer } from './render.js';
@@ -11,11 +10,11 @@ import { createUI } from './ui.js';
 import { stageShot } from './shots.js';
 
 const params = new URLSearchParams(window.location.search);
-const requestedSeed = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(requestedSeed) ? requestedSeed : Math.floor(Math.random() * 0xffffffff);
-const shotName = params.get('shot');
+const asked = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(asked) ? asked : Math.floor(Math.random() * 0xffffffff);
+const shot = params.get('shot');
 
-const canvas = document.getElementById('game');
+const canvas = document.getElementById('view');
 const audio = createAudio();
 let renderer;
 try {
@@ -24,7 +23,7 @@ try {
   document.getElementById('fatal').style.display = 'flex';
   throw error;
 }
-const game = createGame(seeded(seed), seed);
+const game = createGame(seed);
 const input = createInput(canvas);
 
 function storedNumber(key, fallback) {
@@ -36,17 +35,18 @@ function storedNumber(key, fallback) {
   }
 }
 
-let best = storedNumber(STORAGE.best, 0);
-let muted = storedNumber(STORAGE.mute, 0) === 1;
+let best = storedNumber(STORE.best, 0);
+let muted = storedNumber(STORE.mute, 0) === 1;
 audio.setMuted(muted);
 
-function rememberBest() {
+/** Remember a new best score, if it is one. */
+function keepBest() {
   if (game.run.score <= best) return;
   best = game.run.score;
   try {
-    window.localStorage.setItem(STORAGE.best, String(best));
+    window.localStorage.setItem(STORE.best, String(best));
   } catch {
-    // Storage can be denied; the best then lasts this visit only.
+    // Storage can be denied; the best then lives for this visit only.
   }
 }
 
@@ -87,13 +87,13 @@ function toggleMute() {
   muted = !muted;
   audio.setMuted(muted);
   try {
-    window.localStorage.setItem(STORAGE.mute, muted ? '1' : '0');
+    window.localStorage.setItem(STORE.mute, muted ? '1' : '0');
   } catch {
-    // Ignore storage failures.
+    // Storage failures are not worth a broken game.
   }
 }
 
-/** Translate rule events into sound. The renderer does the visible half. */
+/** Turn rule events into sound. The renderer handles the visible half. */
 function hear(event) {
   switch (event.type) {
     case 'break': audio.dig(event.id); break;
@@ -103,23 +103,23 @@ function hear(event) {
     case 'pickup': audio.pickup(); break;
     case 'flip':
       audio.flip();
-      audio.setTide(game.run.gravityDown);
+      audio.setTide(game.run.down);
       break;
     case 'warn': audio.warn(); break;
     case 'hurt': audio.hurt(); break;
     case 'win':
       audio.win();
-      rememberBest();
+      keepBest();
       break;
     case 'lose':
       audio.lose();
-      rememberBest();
+      keepBest();
       break;
     default: break;
   }
 }
 
-// ------------------------------------------------------------------ screenshot mode
+// ------------------------------------------------------------------ screenshot staging
 function runShot(name) {
   stageShot(name, game);
   ui.update(game, { best, muted });
@@ -128,13 +128,14 @@ function runShot(name) {
     renderer.draw(game, 1 / 60);
     ui.update(game, { best, muted });
     painted += 1;
+    // A couple of real frames, so the picture and the HUD have settled.
     if (painted < 3) requestAnimationFrame(paint);
     else window.__shotReady = true;
   };
   requestAnimationFrame(paint);
 }
 
-// ------------------------------------------------------------------ play loop
+// ------------------------------------------------------------------ the play loop
 function playLoop() {
   let accumulator = 0;
   let previous = performance.now();
@@ -160,7 +161,7 @@ function playLoop() {
     if (game.run.mode === PLAYING) {
       accumulator = Math.min(accumulator + elapsed, 0.2);
       const move = input.move();
-      const base = {
+      const controls = {
         forward: move.forward,
         strafe: move.strafe,
         yaw: input.yaw,
@@ -174,15 +175,12 @@ function playLoop() {
         flip: edge.flip,
         slot: -1,
       };
-      if (edge.slot >= 0) base.slot = edge.slot;
-      else if (edge.wheel !== 0) {
-        const count = 3;
-        base.slot = ((game.run.slot + edge.wheel) % count + count) % count;
-      }
+      if (edge.slot >= 0) controls.slot = edge.slot;
+      else if (edge.wheel !== 0) controls.slot = ((game.run.slot + edge.wheel) % 3 + 3) % 3;
       let first = true;
       while (accumulator >= TICK) {
         // One-shot presses belong to the first tick of the frame only.
-        game.step(TICK, first ? base : { ...base, jump: false, dig: false, place: false, flip: false, slot: -1 });
+        game.step(TICK, first ? controls : { ...controls, jump: false, dig: false, place: false, flip: false, slot: -1 });
         first = false;
         accumulator -= TICK;
       }
@@ -201,7 +199,7 @@ function playLoop() {
   requestAnimationFrame(frame);
 }
 
-if (shotName) runShot(shotName);
+if (shot) runShot(shot);
 else playLoop();
 
 // A handle for the curious, and for the screenshot tool.
