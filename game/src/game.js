@@ -1,7 +1,7 @@
 // A run of UPHEAVAL. This module owns the rules and nothing else: the tide clock, the pockets of
-// blocks, the shards carried home, the hearts given to the void. Everything that happens is
-// pushed onto an event list, so the renderer, the HUD and the audio can react without the rules
-// knowing that they exist.
+// blocks, the shards carried home, the hearts given to the void, and the bonuses that make the
+// last seconds before a turn worth risking. Everything that happens is pushed onto an event list,
+// so the renderer, the HUD and the audio can react without the rules knowing that they exist.
 import {
   AWARD,
   BODY,
@@ -27,6 +27,7 @@ const DIG_PAUSE = 0.18;
 const BUILD_PAUSE = 0.15;
 const VOID_BELOW = -14;
 const VOID_ABOVE = GRID.side + 18;
+const BANNER_SECONDS = 1.5;
 
 /** Camera forward for a yaw and pitch. Yaw 0 looks down -Z. */
 export function gaze(yaw, pitch) {
@@ -63,8 +64,15 @@ export function createGame(seed) {
       noteLeft: 0,
       tip: '',
       score: 0,
+      bonus: 0,
+      rim: 0,
+      timed: 0,
+      finished: false,
       hurtFlash: 0,
       flipFlash: 0,
+      bannerLeft: 0,
+      flipReason: 'tide',
+      sinceFlip: 999,
       digCd: 0,
       buildCd: 0,
       stepMeter: 0,
@@ -98,12 +106,20 @@ export function createGame(seed) {
     emit({ type: 'start' });
   }
 
-  function addScore() {
-    run.score = Math.floor(
-      run.carried * AWARD.shard +
-      run.hearts * AWARD.heart +
-      Math.max(0, AWARD.par - run.elapsed) * AWARD.perSecond,
-    );
+  /** Every point a run has earned so far, before the final hearts-and-speed payout. */
+  function live() {
+    return run.score;
+  }
+
+  /**
+   * Pay out the end of a run once: the hearts still beating and the race against par. The
+   * shard points were banked as they were mined, so this never counts them twice.
+   */
+  function settle() {
+    if (run.finished) return run.score;
+    run.finished = true;
+    run.score += run.hearts * AWARD.heart;
+    run.score += Math.round(Math.max(0, AWARD.par - run.elapsed) * AWARD.perSecond);
     return run.score;
   }
 
@@ -114,6 +130,9 @@ export function createGame(seed) {
     run.warned = false;
     run.flips += 1;
     run.flipFlash = 1;
+    run.bannerLeft = BANNER_SECONDS;
+    run.flipReason = reason;
+    run.sinceFlip = 0;
     player.state.down = run.down;
     player.state.grounded = false;
     player.state.coyote = 0;
@@ -123,9 +142,47 @@ export function createGame(seed) {
     say(reason === 'surge' ? 'You turned the tide yourself' : 'The tide turns!', 2.4);
   }
 
+  /** Find the shard record sitting in a cell, if there is one. */
+  function shardAt(x, y, z) {
+    for (const shard of world.shards) {
+      if (!shard.gone && shard.x === x && shard.y === y && shard.z === z) return shard;
+    }
+    return null;
+  }
+
+  /**
+   * Bank one sunshard: its base worth, the risk bonus if it hung over the void, and the
+   * tide-timed bonus if it was taken while the sky was still rolling over.
+   */
+  function bankShard(shard, x, y, z) {
+    const rim = Boolean(shard?.rim);
+    const timed = run.flips > 0 && run.sinceFlip <= RUN.timed;
+    const points = AWARD.shard + (rim ? AWARD.rim : 0) + (timed ? AWARD.timed : 0);
+    run.score += points;
+    if (rim) {
+      run.rim += 1;
+      run.bonus += AWARD.rim;
+    }
+    if (timed) {
+      run.timed += 1;
+      run.bonus += AWARD.timed;
+    }
+
+    const labels = [];
+    if (rim) labels.push('rim');
+    if (timed) labels.push('tide-timed');
+    if (labels.length) {
+      const gained = (rim ? AWARD.rim : 0) + (timed ? AWARD.timed : 0);
+      emit({ type: 'bonus', kind: labels.join('+'), points: gained, x, y, z });
+      return { labels, points: gained };
+    }
+    return { labels, points: 0 };
+  }
+
   /** Mine the cell under the crosshair. */
   function digAt(target) {
     if (!target) return false;
+    const shard = target.id === SUNSHARD ? shardAt(target.x, target.y, target.z) : null;
     const id = world.dig(target.x, target.y, target.z);
     if (id === EMPTY) return false;
     run.mined += 1;
@@ -135,17 +192,20 @@ export function createGame(seed) {
     if (id === SUNSHARD) {
       run.carried += 1;
       run.charge += 1;
-      let extra = '';
+      const banked = bankShard(shard, target.x, target.y, target.z);
+      const parts = [];
+      if (banked.points > 0) parts.push(`${banked.labels.join(' + ')} +${banked.points}`);
       if (run.charge >= RUN.perSurge && run.surges < RUN.maxSurges) {
         run.charge = 0;
         run.surges += 1;
-        extra = ' — surge charged';
+        parts.push('surge charged');
       }
-      say(`Sunshard ${run.carried} of ${RUN.shards}${extra}`, 2.6);
+      const tail = parts.length ? ` — ${parts.join(', ')}` : '';
+      say(`Sunshard ${run.carried} of ${RUN.shards}${tail}`, 2.8);
       emit({ type: 'pickup', x: target.x, y: target.y, z: target.z });
       if (run.carried >= RUN.shards) {
         run.mode = WON;
-        addScore();
+        settle();
         emit({ type: 'win', score: run.score });
       }
     } else if (BLOCKS[id].carry) {
@@ -180,8 +240,9 @@ export function createGame(seed) {
     run.hurtFlash = 1;
     emit({ type: 'hurt', reason, hearts: run.hearts });
     if (run.hearts <= 0) {
+      run.hearts = 0;
       run.mode = LOST;
-      addScore();
+      settle();
       emit({ type: 'lose', score: run.score });
       return;
     }
@@ -192,12 +253,18 @@ export function createGame(seed) {
 
   /** The single line of advice under the crosshair. */
   function advice() {
-    if (run.elapsed < 7) {
+    if (run.elapsed < 8) {
       return '<kbd>LMB</kbd> mine &nbsp; <kbd>RMB</kbd> build &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>G</kbd> turn the tide';
     }
     if (run.carried === 0) return 'The amber shard on the shrine plinth is the first one';
     if (run.tideLeft <= RUN.warn) {
-      return run.down > 0 ? 'The tide is turning — soon you fall <b>up</b>' : 'The tide is turning — soon you fall <b>down</b>';
+      return run.down > 0
+        ? 'The tide is turning — soon you fall <b>up</b>'
+        : 'The tide is turning — soon you fall <b>down</b>';
+    }
+    if (run.sinceFlip <= RUN.timed) return `Tide-timed: shards pay <b>+${AWARD.timed}</b> for ${Math.ceil(RUN.timed - run.sinceFlip)}s`;
+    if (run.surges > 0 && run.charge > 0) {
+      return `<kbd>G</kbd> turns the tide now — ${RUN.perSurge - run.charge} more shard${RUN.perSurge - run.charge === 1 ? '' : 's'} charges a surge`;
     }
     if (run.down < 0) return 'Upside down: mine the ceiling, and mind the cinder falling upward';
     if (run.surges > 0) return 'Press <kbd>G</kbd> to turn the tide early — it costs a surge';
@@ -210,10 +277,13 @@ export function createGame(seed) {
    */
   function step(dt, controls = {}) {
     run.hurtFlash = Math.max(0, run.hurtFlash - dt * 2);
-    run.flipFlash = Math.max(0, run.flipFlash - dt * 1.2);
+    // The flip flash runs the tide wave over 1.25 s; the banner sits a little longer.
+    run.flipFlash = Math.max(0, run.flipFlash - dt * 0.8);
+    run.bannerLeft = Math.max(0, run.bannerLeft - dt);
     if (run.mode !== PLAYING) return;
 
     run.elapsed += dt;
+    run.sinceFlip += dt;
     run.digCd = Math.max(0, run.digCd - dt);
     run.buildCd = Math.max(0, run.buildCd - dt);
     if (run.noteLeft > 0) run.noteLeft = Math.max(0, run.noteLeft - dt);
@@ -302,7 +372,8 @@ export function createGame(seed) {
     hurt,
     digAt,
     placeAt,
-    score: addScore,
+    score: settle,
+    live,
     gaze,
     targetKind: () => (run.aim ? BLOCKS[run.aim.id] : null),
     drainEvents: () => events.splice(0, events.length),

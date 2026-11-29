@@ -1,8 +1,9 @@
-// UPHEAVAL — one place for every constant the rest of the game reads.
+// UPHEAVAL — every constant the rest of the game reads, in one place.
 //
-// The grid is a single cube of air. Inside it sit the near island (where you start), the far
-// island hanging overhead, and the dark between them. This file says what the cells can be, how
-// big each island is, what a run is worth, and how the body moves. It holds no logic at all.
+// The world is a single cube of air: the near island you start on, the far island hanging
+// upside down above it, the void between, and a handful of stepping islets. This file names
+// what a cell can hold, how big the two islands are, what a run is worth, how the body moves,
+// and the two skies the tide swaps between.
 
 // ---------------------------------------------------------------------------
 // Cell contents
@@ -23,7 +24,7 @@ export const BLOCKS = {
     solid: true,
     loose: false,
     carry: true,
-    grit: [0x8f9cab, 0x707e90, 0xb4c1cd],
+    grit: [0xa8b6c6, 0x8292a6, 0xd0dae4],
   },
   [CINDER]: {
     label: 'Cinder',
@@ -32,7 +33,7 @@ export const BLOCKS = {
     solid: true,
     loose: true,
     carry: true,
-    grit: [0xaa6d41, 0x804c2d, 0xce9056],
+    grit: [0xc47a44, 0x96552f, 0xe9a368],
   },
   [BLOOM]: {
     label: 'Bloom',
@@ -41,7 +42,7 @@ export const BLOCKS = {
     solid: true,
     loose: false,
     carry: true,
-    grit: [0x95f9d5, 0x55b99f, 0xdbfff1],
+    grit: [0x9dffe0, 0x4fd6b6, 0xe4fff6],
     shine: 0x8bf5d2,
   },
   [SUNSHARD]: {
@@ -51,7 +52,7 @@ export const BLOCKS = {
     solid: true,
     loose: false,
     carry: false,
-    grit: [0xffcc5f, 0xfff3b7, 0xdb9134],
+    grit: [0xffd873, 0xfff4bd, 0xe79b2e],
     shine: 0xffc95c,
   },
 };
@@ -83,12 +84,18 @@ export const RUN = {
   warn: 6,
   surges: 1,
   maxSurges: 3,
-  // Shards needed before a fourth surge is earned.
+  // Shards needed to earn another surge.
   perSurge: 4,
+  // Seconds after a turn in which a shard still counts as tide-timed.
+  timed: 4.5,
 };
 
 export const AWARD = {
   shard: 100,
+  // A shard found out on the rim or an islet, over the void, pays extra.
+  rim: 150,
+  // A shard taken while the tide is still turning pays extra.
+  timed: 100,
   heart: 150,
   // The run pays for speed only up to this many seconds.
   par: 900,
@@ -102,12 +109,12 @@ export const BODY = {
   radius: 0.3,
   tall: 1.75,
   eye: 1.58,
-  walk: 4.7,
-  sprint: 6.2,
-  accelGround: 48,
-  accelAir: 10,
-  gravity: 25,
-  leap: 8.2,
+  walk: 4.9,
+  sprint: 6.6,
+  accelGround: 52,
+  accelAir: 11,
+  gravity: 26,
+  leap: 8.4,
   maxFall: 34,
   reach: 5.5,
   coyote: 0.1,
@@ -116,32 +123,46 @@ export const BODY = {
 };
 
 // What you start holding: enough slate to bridge, enough cinder to watch it drop.
-export const START_BAG = { [SLATE]: 16, [CINDER]: 8, [BLOOM]: 0 };
+export const START_BAG = { [SLATE]: 16, [CINDER]: 10, [BLOOM]: 0 };
 
 // ---------------------------------------------------------------------------
 // Remembered between visits
 // ---------------------------------------------------------------------------
 export const STORE = {
-  best: 'upheaval.best.v1',
-  mute: 'upheaval.muted.v1',
+  best: 'upheaval.best.v2',
+  mute: 'upheaval.muted.v2',
 };
 
 // ---------------------------------------------------------------------------
 // Light and colour
 // ---------------------------------------------------------------------------
-// Dusk from below: indigo above, a rose seam on the horizon, and a cold bounce coming up out
-// of the void to keep the underside of the hanging island readable.
+// Two skies, and the tide swaps them. While gravity pulls down the world sits under a warm
+// evening: a blue zenith falling to a coral horizon. When the sky turns over the gradient
+// turns with it — the cold blue drains to the bottom and the warm band climbs overhead — so a
+// single screenshot tells you which way the world is falling.
 export const SHADES = {
-  zenith: 0x0a0f2b,
-  middle: 0x2c2450,
-  below: 0x6e4e66,
-  seam: 0xc9907c,
-  fog: 0x272040,
-  fogAmount: 0.0055,
-  sun: 0xffe7c2,
-  bounce: 0x9aa6ff,
-  lamp: 0xffd9ab,
-  void: 0x070813,
+  down: {
+    zenith: 0x2f5ec8,
+    middle: 0x7b8fe0,
+    horizon: 0xffae5f,
+    seam: 0xffe6b0,
+    fog: 0x9fb2dd,
+  },
+  up: {
+    zenith: 0xff9a63,
+    middle: 0xcf78a6,
+    horizon: 0x3f66bf,
+    seam: 0xffd7c4,
+    fog: 0xc195a8,
+  },
+  sun: 0xfff1d2,
+  bounce: 0xb4caff,
+  lamp: 0xffe0b8,
+  // The wave that rolls through the world at every turn of the tide.
+  wave: 0x9ff6ff,
+  void: 0x1b2140,
+  fogAmount: 0.0042,
+  exposure: 1.16,
 };
 
 // The rules tick sixty times a second; the picture runs as fast as the screen allows.

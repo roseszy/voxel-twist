@@ -8,11 +8,11 @@
 <style>
   :root {
     --ink: #ece7ff;
-    --dim: #a49acb;
+    --dim: #b3a9d6;
     --mint: #8bf5d2;
     --amber: #ffc95c;
     --rose: #ff8fa9;
-    --panel: rgba(13, 12, 30, 0.76);
+    --panel: rgba(13, 12, 30, 0.78);
     --edge: rgba(158, 146, 255, 0.26);
   }
   * { box-sizing: border-box; }
@@ -25,53 +25,75 @@
     position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 15px; padding: 34px; text-align: center; cursor: pointer;
     background:
-      radial-gradient(ellipse at 50% 46%, rgba(10, 9, 24, 0.18), rgba(5, 5, 14, 0.74) 74%),
-      linear-gradient(180deg, rgba(6, 6, 16, 0.35), rgba(6, 6, 16, 0) 30%);
+      radial-gradient(ellipse at 50% 46%, rgba(10, 9, 24, 0.2), rgba(5, 5, 14, 0.78) 76%),
+      linear-gradient(180deg, rgba(6, 6, 16, 0.4), rgba(6, 6, 16, 0) 30%);
     transition: opacity 220ms ease;
   }
   .screen.hidden { opacity: 0; pointer-events: none; }
-  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.44em; text-transform: uppercase; color: var(--mint); opacity: 0.85; }
+
+  /* The title is a film poster: name up top, the two islands in the gap, the invitation below. */
+  #screen-title {
+    justify-content: space-between; padding: 5.5vh 24px 3.5vh; gap: 0;
+    background: linear-gradient(180deg,
+      rgba(5, 5, 14, 0.86) 0%,
+      rgba(6, 6, 18, 0.42) 24%,
+      rgba(6, 6, 18, 0) 44%,
+      rgba(6, 6, 18, 0) 56%,
+      rgba(5, 5, 14, 0.84) 88%);
+  }
+  #screen-title .hero, #screen-title .foot { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #screen-title .foot { max-width: 800px; gap: 9px; }
+  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.44em; text-transform: uppercase; color: var(--mint); opacity: 0.9; }
   h1 {
-    margin: 0; font-size: clamp(56px, 10.5vw, 124px); line-height: 0.9; letter-spacing: 0.055em;
+    margin: 0; font-size: clamp(48px, 9vw, 104px); line-height: 0.9; letter-spacing: 0.055em;
     font-weight: 800; color: #f7f3ff;
     text-shadow: 0 0 30px rgba(139, 245, 210, 0.34), 0 7px 0 rgba(92, 70, 158, 0.36);
   }
   h1 .turned { display: inline-block; color: var(--amber); transform: rotate(180deg) translateY(-0.055em); }
-  .lede { margin: 0; max-width: 590px; font-size: 17px; line-height: 1.55; color: var(--dim); }
-  .lede b { color: var(--ink); font-weight: 600; }
+  .tag { margin: -2px 0 0; font-size: 12px; letter-spacing: 0.32em; text-transform: uppercase; color: var(--dim); }
+  .lede { margin: 0; max-width: 620px; font-size: 15.5px; line-height: 1.5; color: #d5cdea; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85); }
+  .lede b { color: #fff; font-weight: 600; }
   .begin {
-    margin-top: 4px; padding: 13px 32px; border-radius: 999px; border: 1px solid var(--edge);
-    background: linear-gradient(180deg, rgba(139, 245, 210, 0.18), rgba(139, 245, 210, 0.03));
-    color: var(--mint); font-size: 14px; letter-spacing: 0.24em; text-transform: uppercase;
+    margin-top: 3px; padding: 12px 30px; border-radius: 999px; border: 1px solid var(--edge);
+    background: linear-gradient(180deg, rgba(139, 245, 210, 0.2), rgba(139, 245, 210, 0.04));
+    color: var(--mint); font-size: 13px; letter-spacing: 0.24em; text-transform: uppercase;
+    box-shadow: 0 0 26px rgba(139, 245, 210, 0.16);
     animation: breathe 2.8s ease-in-out infinite;
   }
   @keyframes breathe {
-    50% { box-shadow: 0 0 44px rgba(139, 245, 210, 0.32); border-color: rgba(139, 245, 210, 0.5); }
+    50% { box-shadow: 0 0 44px rgba(139, 245, 210, 0.34); border-color: rgba(139, 245, 210, 0.52); }
   }
-  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px 18px; max-width: 750px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--dim); }
-  .controls kbd, .footnote kbd, .hint kbd { display: inline-block; min-width: 21px; margin-right: 5px; padding: 2px 6px; border: 1px solid rgba(178, 166, 255, 0.3); border-bottom-width: 2px; border-radius: 5px; background: rgba(255, 255, 255, 0.05); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
-  .footnote { margin: 2px 0 0; font-size: 11px; letter-spacing: 0.16em; color: rgba(164, 154, 203, 0.78); }
-  .blocks { display: flex; gap: 10px; margin: 2px 0; flex-wrap: wrap; justify-content: center; }
-  .chip { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.04); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
-  .chip i { width: 11px; height: 11px; border-radius: 3px; display: block; }
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; max-width: 760px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 11.5px; color: var(--dim); }
+  .controls kbd, .footnote kbd, .hint kbd { display: inline-block; min-width: 21px; margin-right: 5px; padding: 2px 6px; border: 1px solid rgba(178, 166, 255, 0.3); border-bottom-width: 2px; border-radius: 5px; background: rgba(255, 255, 255, 0.06); color: var(--ink); font: 11px/1.4 "Courier New", monospace; }
+  .footnote { margin: 1px 0 0; font-size: 10.5px; letter-spacing: 0.16em; color: rgba(179, 169, 214, 0.82); }
+  .blocks { display: flex; gap: 8px; margin: 1px 0; flex-wrap: wrap; justify-content: center; }
+  .chip { display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(9, 9, 24, 0.55); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+  .chip i { width: 10px; height: 10px; border-radius: 3px; display: block; }
 
   /* ---------- hud ---------- */
   #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 1; transition: opacity 280ms; }
   #hud.hidden { opacity: 0; }
   .top { position: absolute; top: 16px; left: 18px; right: 18px; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-  .hearts { display: flex; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); }
+  .vitals { display: flex; flex-direction: column; gap: 6px; padding: 8px 13px 9px; border-radius: 11px; background: var(--panel); border: 1px solid var(--edge); }
+  .hearts { display: flex; gap: 6px; }
   .hearts i { width: 16px; height: 16px; display: block; background: var(--rose); clip-path: polygon(50% 100%, 6% 46%, 6% 24%, 22% 10%, 38% 14%, 50% 26%, 62% 14%, 78% 10%, 94% 24%, 94% 46%); filter: drop-shadow(0 0 5px rgba(255, 128, 156, 0.5)); transition: opacity 160ms, transform 160ms; }
   .hearts i.spent { opacity: 0.15; transform: scale(0.82); filter: none; }
-  .goal { display: flex; align-items: baseline; gap: 6px; padding: 8px 15px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
-  .goal strong { font-size: 23px; letter-spacing: 0.02em; color: var(--amber); text-shadow: 0 0 14px rgba(255, 201, 92, 0.4); }
+  .scoreline { display: flex; align-items: baseline; gap: 6px; font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  .scoreline b { font-size: 18px; letter-spacing: 0.02em; color: #fff; font-variant-numeric: tabular-nums; }
+  .scoreline em { font-style: normal; font-size: 9px; letter-spacing: 0.1em; color: var(--amber); }
+  .goal { display: flex; align-items: baseline; gap: 6px; padding: 9px 16px; border-radius: 11px; background: var(--panel); border: 1px solid var(--edge); font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  .goal strong { font-size: 24px; letter-spacing: 0.02em; color: var(--amber); text-shadow: 0 0 14px rgba(255, 201, 92, 0.4); }
   .goal .of { font-size: 13px; color: rgba(255, 201, 92, 0.65); }
-  .tide { min-width: 182px; padding: 8px 13px 9px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); }
+  .goal-word { margin-left: 3px; }
+  .tide { min-width: 190px; padding: 9px 13px 10px; border-radius: 11px; background: var(--panel); border: 1px solid var(--edge); transition: border-color 160ms, box-shadow 160ms; }
   .tide-top { display: flex; justify-content: space-between; gap: 12px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
   .tide-top b { color: var(--mint); font-weight: 600; }
   .tide-track { margin-top: 6px; height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
   .tide-track i { display: block; height: 100%; width: 100%; transform-origin: left; background: linear-gradient(90deg, var(--mint), #a6d4ff); }
   .tide.up .tide-track i { background: linear-gradient(90deg, var(--amber), var(--rose)); }
   .tide.warn { border-color: rgba(255, 201, 92, 0.7); animation: throb 0.85s ease-in-out infinite; }
+  .tide.timed { border-color: var(--amber); box-shadow: 0 0 18px rgba(255, 201, 92, 0.28); }
+  .tide.timed .tide-top b { color: var(--amber); }
   @keyframes throb { 50% { box-shadow: 0 0 20px rgba(255, 201, 92, 0.3); } }
 
   .crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0.85; }
@@ -81,7 +103,7 @@
   .crosshair.on-target::before, .crosshair.on-target::after { background: var(--amber); }
 
   .hotbar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 7px; padding: 7px; border-radius: 13px; background: var(--panel); border: 1px solid var(--edge); }
-  .slot { position: relative; width: 70px; height: 56px; border-radius: 8px; border: 1px solid rgba(180, 168, 255, 0.16); background: rgba(255, 255, 255, 0.03); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--dim); font-size: 8px; letter-spacing: 0.12em; }
+  .slot { position: relative; width: 72px; height: 58px; border-radius: 8px; border: 1px solid rgba(180, 168, 255, 0.16); background: rgba(255, 255, 255, 0.03); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--dim); font-size: 8px; letter-spacing: 0.12em; }
   .slot .swatch { width: 24px; height: 24px; border-radius: 4px; box-shadow: inset 0 -7px 9px rgba(0, 0, 0, 0.4); }
   .slot .count { position: absolute; right: 6px; top: 3px; font-size: 12px; letter-spacing: 0; color: var(--ink); }
   .slot .key { position: absolute; left: 6px; top: 3px; font-size: 10px; color: rgba(255, 255, 255, 0.34); }
@@ -89,31 +111,50 @@
   .slot.active { border-color: var(--amber); background: rgba(255, 201, 92, 0.09); color: var(--ink); box-shadow: 0 0 18px rgba(255, 201, 92, 0.14); }
   .slot.empty { opacity: 0.42; }
 
-  .surge { position: absolute; right: 18px; bottom: 22px; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+  .surge { position: absolute; right: 18px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
   .surge .pips { display: flex; gap: 5px; }
   .surge .pips i { width: 9px; height: 9px; transform: rotate(45deg); background: var(--amber); box-shadow: 0 0 8px rgba(255, 201, 92, 0.5); }
   .surge .pips i.spent { background: rgba(255, 255, 255, 0.14); box-shadow: none; }
+  .surge .charge { font-size: 9px; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.5); }
   .surge kbd { padding: 1px 5px; border: 1px solid var(--edge); border-radius: 4px; font: 10px/1.4 "Courier New", monospace; color: var(--ink); }
 
   .nearest { position: absolute; left: 18px; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-radius: 10px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
   .nearest .arrow { display: inline-block; font-size: 14px; color: var(--amber); transition: transform 120ms linear; }
   .nearest b { color: var(--ink); font-weight: 600; letter-spacing: 0.05em; }
 
-  .toast { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); padding: 8px 20px; border-radius: 999px; background: rgba(11, 10, 26, 0.74); border: 1px solid var(--edge); font-size: 14px; letter-spacing: 0.05em; white-space: nowrap; opacity: 0; transition: opacity 200ms; }
+  .toast { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); padding: 7px 18px; border-radius: 999px; background: rgba(11, 10, 26, 0.8); border: 1px solid var(--edge); font-size: 13.5px; letter-spacing: 0.04em; white-space: nowrap; opacity: 0; transition: opacity 200ms; }
   .toast.show { opacity: 1; }
-  .hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; font-size: 12px; letter-spacing: 0.08em; color: rgba(236, 231, 255, 0.7); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); transition: opacity 400ms; white-space: nowrap; }
+  .hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; font-size: 12px; letter-spacing: 0.08em; color: rgba(236, 231, 255, 0.72); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); transition: opacity 400ms; white-space: nowrap; }
+  .hint b { color: var(--amber); }
 
   .damage { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 34%, rgba(255, 58, 96, 0.55) 100%); }
-  .wash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(255, 201, 92, 0.1), rgba(139, 245, 210, 0.26)); }
-  .mute { position: absolute; right: 18px; top: 82px; padding: 5px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); opacity: 0; transition: opacity 200ms; }
+  .wash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 50% 50%, rgba(139, 245, 210, 0.16), rgba(120, 220, 255, 0.42)); transition: background 500ms; }
+  .wash.up { background: radial-gradient(circle at 50% 50%, rgba(255, 201, 92, 0.18), rgba(255, 143, 169, 0.44)); }
+  .mute { position: absolute; right: 18px; top: 86px; padding: 5px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--edge); font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); opacity: 0; transition: opacity 200ms; }
   .mute.show { opacity: 1; }
+
+  /* ---------- the flip banner: the one thing that must read in a thumbnail ---------- */
+  .flip-banner {
+    position: absolute; left: 0; right: 0; top: 33%; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 14px 20px 13px;
+    text-align: center; opacity: 0; transform: translateY(12px) scale(0.985);
+    background: linear-gradient(90deg, transparent 0%, rgba(9, 8, 24, 0.78) 16%, rgba(9, 8, 24, 0.86) 50%, rgba(9, 8, 24, 0.78) 84%, transparent 100%);
+    border-top: 1px solid rgba(139, 245, 210, 0.32); border-bottom: 1px solid rgba(139, 245, 210, 0.32);
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+    transition: opacity 200ms ease, transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .flip-banner.show { opacity: 1; transform: translateY(0) scale(1); }
+  .flip-banner strong { font-size: clamp(26px, 4.2vw, 52px); line-height: 1; letter-spacing: 0.13em; color: var(--mint); font-weight: 800; }
+  .flip-banner small { font-size: 11px; letter-spacing: 0.42em; text-transform: uppercase; color: #d8d1ee; }
+  .flip-banner.up { border-color: rgba(255, 201, 92, 0.36); }
+  .flip-banner.up strong { color: var(--amber); }
 
   .screen h2 { margin: 0; font-size: clamp(36px, 6vw, 70px); letter-spacing: 0.045em; }
   .screen h2.win { color: var(--amber); text-shadow: 0 0 32px rgba(255, 201, 92, 0.4); }
   .screen h2.lose { color: var(--rose); text-shadow: 0 0 32px rgba(255, 143, 169, 0.34); }
-  .scores { display: flex; gap: 30px; margin: 2px 0 0; }
+  .scores { display: flex; gap: 28px; margin: 2px 0 0; }
   .scores div { display: flex; flex-direction: column; gap: 4px; }
-  .scores span { font-size: 26px; font-weight: 700; }
+  .scores span { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .scores small { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); }
 
   #fatal { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center; padding: 40px; background: #0a0916; color: var(--ink); font-size: 16px; line-height: 1.6; text-align: center; }
@@ -124,47 +165,56 @@
 
 <div id="hud" class="hidden">
   <div class="top">
-    <div class="hearts" id="hearts"></div>
-    <div class="goal"><strong id="shard-count">0</strong><span class="of">/ 12</span> sunshards</div>
+    <div class="vitals">
+      <div class="hearts" id="hearts"></div>
+      <div class="scoreline"><span>score</span><b id="score-live">0</b><em id="bonus-live"></em></div>
+    </div>
+    <div class="goal"><strong id="shard-count">0</strong><span class="of">/ 12</span><span class="goal-word">sunshards</span></div>
     <div class="tide" id="tide">
       <div class="tide-top"><span id="tide-name">tide falling</span><b id="tide-clock">0s</b></div>
       <div class="tide-track"><i id="tide-fill"></i></div>
     </div>
   </div>
   <div class="crosshair" id="crosshair"></div>
+  <div class="flip-banner" id="flip-banner"><strong id="flip-word">THE TIDE TURNS</strong><small id="flip-sub">gravity falls up</small></div>
   <div class="toast" id="toast"></div>
   <div class="hint" id="hint"></div>
   <div class="hotbar" id="hotbar"></div>
   <div class="nearest"><span class="arrow" id="nearest-arrow">➤</span><span><b id="nearest-distance">—</b> to a shard</span></div>
-  <div class="surge"><span>surge</span><span class="pips" id="surge-pips"></span><kbd>G</kbd></div>
+  <div class="surge"><span>surge</span><span class="pips" id="surge-pips"></span><kbd>G</kbd><span class="charge" id="surge-charge">0/4</span></div>
   <div class="mute" id="mute-chip">sound off · M</div>
   <div class="wash" id="flipwash"></div>
   <div class="damage" id="damage"></div>
 </div>
 
 <section class="screen" id="screen-title">
-  <p class="eyebrow">a sky that turns over</p>
-  <h1>UPHE<span class="turned">A</span>VAL</h1>
-  <p class="lede">Twelve <b>sunshards</b> are lost across two islands — the one under your feet and the one hanging upside down above it. Mine them out, ride the tide when <b>gravity turns over</b>, and keep three hearts out of the void.</p>
-  <div class="blocks">
-    <span class="chip"><i style="background: linear-gradient(160deg, #93a2b4, #5c6a7c)"></i>slate holds</span>
-    <span class="chip"><i style="background: linear-gradient(160deg, #c08454, #6f432a)"></i>cinder falls</span>
-    <span class="chip"><i style="background: linear-gradient(160deg, #7ff0cd, #2e8f7d)"></i>bloom lights</span>
-    <span class="chip"><i style="background: linear-gradient(160deg, #ffd66f, #b97a22)"></i>shards win</span>
+  <div class="hero">
+    <p class="eyebrow">a sky that turns over</p>
+    <h1>UPHE<span class="turned">A</span>VAL</h1>
+    <p class="tag">a gravity-flip voxel sandbox</p>
   </div>
-  <div class="begin">Click to fall in</div>
-  <ul class="controls">
-    <li><kbd>WASD</kbd>walk</li>
-    <li><kbd>Mouse</kbd>look</li>
-    <li><kbd>Space</kbd>jump</li>
-    <li><kbd>Shift</kbd>run</li>
-    <li><kbd>LMB</kbd>mine</li>
-    <li><kbd>RMB</kbd>build</li>
-    <li><kbd>1–3</kbd>blocks</li>
-    <li><kbd>G</kbd>turn the tide</li>
-    <li><kbd>M</kbd>mute</li>
-  </ul>
-  <p class="footnote">seed <span id="title-seed">—</span> &nbsp;·&nbsp; best <span id="title-best">—</span></p>
+  <div class="foot">
+    <p class="lede">Twelve <b>sunshards</b> hang between a broken island and the upside-down one above it. Mine them out, ride the tide when <b>gravity turns over</b>, and keep three hearts out of the void.</p>
+    <div class="blocks">
+      <span class="chip"><i style="background: linear-gradient(160deg, #93a2b4, #5c6a7c)"></i>slate holds</span>
+      <span class="chip"><i style="background: linear-gradient(160deg, #c08454, #6f432a)"></i>cinder falls</span>
+      <span class="chip"><i style="background: linear-gradient(160deg, #7ff0cd, #2e8f7d)"></i>bloom lights</span>
+      <span class="chip"><i style="background: linear-gradient(160deg, #ffd66f, #b97a22)"></i>shards win</span>
+    </div>
+    <div class="begin">Click to fall in</div>
+    <ul class="controls">
+      <li><kbd>WASD</kbd>walk</li>
+      <li><kbd>Mouse</kbd>look</li>
+      <li><kbd>Space</kbd>jump</li>
+      <li><kbd>Shift</kbd>run</li>
+      <li><kbd>LMB</kbd>mine</li>
+      <li><kbd>RMB</kbd>build</li>
+      <li><kbd>1–3</kbd>blocks</li>
+      <li><kbd>G</kbd>turn the tide</li>
+      <li><kbd>M</kbd>mute</li>
+    </ul>
+    <p class="footnote">seed <span id="title-seed">—</span> &nbsp;·&nbsp; best <span id="title-best">—</span></p>
+  </div>
 </section>
 
 <section class="screen hidden" id="screen-pause">
@@ -182,6 +232,7 @@
     <div><span id="won-score">0</span><small>score</small></div>
     <div><span id="won-time">0:00</span><small>time</small></div>
     <div><span id="won-flips">0</span><small>flips</small></div>
+    <div><span id="won-bonus">0</span><small>bonus</small></div>
   </div>
   <p class="lede">Best score <b id="won-best">—</b></p>
   <div class="begin">Click to run it again</div>
@@ -194,6 +245,7 @@
     <div><span id="lost-shards">0</span><small>sunshards</small></div>
     <div><span id="lost-time">0:00</span><small>time</small></div>
     <div><span id="lost-score">0</span><small>score</small></div>
+    <div><span id="lost-bonus">0</span><small>bonus</small></div>
   </div>
   <p class="lede">Three hearts, given to the dark between the islands.</p>
   <div class="begin">Click to try again</div>

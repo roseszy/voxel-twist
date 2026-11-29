@@ -1,7 +1,7 @@
 // Every sound in UPHEAVAL is made here at run time: a sky drone, wind in the gap, and short hits
-// for mining, building, footsteps, pickups and the tide turning. Nothing is fetched. Browsers
-// only allow audio after a gesture, so every call is a silent no-op until unlock().
-import { SUNSHARD } from './config.js';
+// for mining, building, footsteps, pickups, bonus shards and the tide turning. Nothing is fetched.
+// Browsers only allow audio after a gesture, so every call is a silent no-op until unlock().
+const SUNSHARD_ID = 4;
 
 export function createAudio() {
   let ctx = null;
@@ -139,10 +139,10 @@ export function createAudio() {
 
     /** A block breaks: a chip of noise and a low thud, pitched by what it was. */
     dig(id) {
-      const base = id === SUNSHARD ? 880 : id === 2 ? 430 : 270;
+      const base = id === SUNSHARD_ID ? 880 : id === 2 ? 430 : 270;
       knock({ length: 0.085, level: 0.15, hz: base, glide: -200 });
       blip(base * 0.5, { to: base * 0.34, wave: 'square', length: 0.07, level: 0.045 });
-      if (id === SUNSHARD) blip(1320, { length: 0.5, level: 0.05 });
+      if (id === SUNSHARD_ID) blip(1320, { length: 0.5, level: 0.05 });
     },
 
     place() {
@@ -166,11 +166,21 @@ export function createAudio() {
       knock({ length: 0.5, level: 0.035, hz: 3400, shape: 'highpass', delay: 0.04 });
     },
 
+    /** A rim or tide-timed shard: a brighter, higher answer on top of the pickup. */
+    bonus() {
+      [1046, 1318, 1568, 2093].forEach((hz, i) =>
+        blip(hz, { wave: 'sine', length: 0.3, level: 0.085, delay: 0.06 + i * 0.07 }),
+      );
+      knock({ length: 0.6, level: 0.03, hz: 5200, shape: 'highpass', delay: 0.08 });
+    },
+
+    /** The whole sky rolling over: a deep boom, a rising sweep, and a shimmer at the peak. */
     flip() {
-      // A rising swell under a low boom: the whole sky rolling over.
-      knock({ length: 1.2, level: 0.1, hz: 130, glide: 1700, shape: 'bandpass', q: 1.4 });
-      blip(40, { to: 66, wave: 'sawtooth', length: 1.1, level: 0.14 });
-      blip(210, { to: 840, length: 0.95, level: 0.055, delay: 0.1 });
+      knock({ length: 1.35, level: 0.12, hz: 110, glide: 1900, shape: 'bandpass', q: 1.4 });
+      blip(38, { to: 72, wave: 'sawtooth', length: 1.2, level: 0.16 });
+      blip(210, { to: 880, length: 1.05, level: 0.06, delay: 0.1 });
+      blip(1046, { to: 1568, wave: 'sine', length: 0.7, level: 0.045, delay: 0.55 });
+      knock({ length: 0.5, level: 0.04, hz: 4800, shape: 'highpass', delay: 0.62 });
     },
 
     warn() {

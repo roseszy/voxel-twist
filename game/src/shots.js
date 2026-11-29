@@ -6,7 +6,6 @@ import { LOST, PLAYING, TITLE, gaze } from './game.js';
 
 const MID = GRID.mid;
 const SURFACE = GRID.floor;
-const CEILING = GRID.roof;
 
 /** Clear loose scenery out of the camera's way, so a staged shot is not a wall of cinder. */
 function clearLoft(world, cx, cy, cz, radius) {
@@ -46,9 +45,31 @@ function face(game, x, y, z) {
   game.run.aim = game.world.raycast(eye, gaze(yaw, pitch));
 }
 
+/**
+ * The title screen, with the sky already turned over: the warm band is overhead, the cold one
+ * below, and a handful of cinder is drifting the wrong way between the two islands. This is
+ * the cover: name, the twist, and both islands in one frame.
+ */
 function coverScene(game) {
+  const { world, run } = game;
   game.reset();
-  game.run.mode = TITLE;
+  run.mode = TITLE;
+  run.down = -1;
+  run.flips = 1;
+  run.bannerLeft = 0;
+  run.flipFlash = 0;
+
+  // Cinder caught mid-fall, rising from the near island toward the far one.
+  const drift = [
+    [-6, 25, -7], [-3, 29, -9], [0, 33, -6], [2, 36, -8], [5, 31, -5],
+    [-1, 39, -4], [-8, 34, -3], [3, 27, -10], [7, 38, -7], [-4, 42, -2],
+    [-11, 30, -8], [9, 33, -4],
+  ];
+  for (const [dx, y, dz] of drift) {
+    const x = MID + dx;
+    const z = MID + dz;
+    if (world.get(x, y, z) === EMPTY) world.put(x, y, z, CINDER);
+  }
 }
 
 /** The shrine terrace from just off it: a walkway, a fresh pit, cinder and lamps. */
@@ -92,8 +113,13 @@ function shrineScene(game) {
   run.charge = 1;
   run.mined = 31;
   run.built = 17;
+  run.score = 780;
+  run.bonus = 250;
+  run.rim = 1;
+  run.timed = 1;
+  run.sinceFlip = 12;
   run.bag = { [SLATE]: 9, [CINDER]: 5, [BLOOM]: 2 };
-  run.note = 'Sunshard 4 of 12';
+  run.note = 'Sunshard 4 of 12 — rim +150, surge charged';
   run.noteLeft = 5;
   run.nearest = world.nearestShard(player.pos);
   run.tip = 'Press <kbd>G</kbd> to turn the tide early — it costs a surge';
@@ -101,8 +127,8 @@ function shrineScene(game) {
 }
 
 /**
- * The tide just turned: caught in the gap between the islands, the near island below, the far
- * island's underside above, and cinder already falling the wrong way.
+ * The tide just turned: the banner is up, the wave is still crossing the gap, and cinder is
+ * pouring the wrong way. The far island's underside is the floor now.
  */
 function turnedScene(game) {
   const { world, player, run } = game;
@@ -129,14 +155,21 @@ function turnedScene(game) {
   run.flips = 2;
   run.elapsed = 271;
   run.tideLeft = 34;
-  run.flipFlash = 0.35;
+  run.score = 1430;
+  run.bonus = 400;
+  run.rim = 2;
+  run.timed = 1;
+  run.sinceFlip = 0.7;
+  run.flipFlash = 0.52;
+  run.bannerLeft = 1.35;
+  run.flipReason = 'surge';
   run.mined = 64;
   run.built = 21;
   run.bag = { [SLATE]: 13, [CINDER]: 4, [BLOOM]: 3 };
-  run.note = 'The tide turns!';
-  run.noteLeft = 4;
+  run.note = '';
+  run.noteLeft = 0;
   run.nearest = world.nearestShard(player.pos);
-  run.tip = 'Upside down: mine the ceiling, and mind the cinder falling upward';
+  run.tip = 'Tide-timed: shards pay <b>+100</b> for 4s';
 
   clearLoft(world, Math.round(px), 34, Math.round(pz), 6);
   face(game, MID, 33, MID);
@@ -153,8 +186,11 @@ function voidScene(game) {
   run.flips = 3;
   run.falls = 3;
   run.elapsed = 347;
+  run.score = 2180;
+  run.bonus = 300;
+  run.rim = 1;
+  run.timed = 2;
   run.hurtFlash = 1;
-  game.score();
   // Caught in the gap between the islands, falling, looking across at both.
   player.spawn({ x: MID - 24, y: 28.4, z: MID + 24 }, 1);
   game.camera.yaw = -0.785;

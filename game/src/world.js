@@ -1,7 +1,8 @@
-// The voxel field: one 72-cube of air that holds the near island, the inverted island above it,
-// the cavern under the stone, and the void around everything. This module carves all of it from
-// a seed, keeps the solid set current, pours loose cinder toward gravity, finds a safe place for
-// the body and answers what the crosshair is pointing at. It knows nothing about the run's rules.
+// The voxel field: one 72-cube of air holding the near island, the inverted island above,
+// a cavern under the stone, two floating islets, cinder bridges that only hold for one tide,
+// and the void around everything. This module carves all of that from a seed, keeps the solid
+// set current, pours loose cinder toward gravity, finds a safe place for the body and answers
+// what the crosshair is pointing at. It knows nothing about the run's rules.
 import { BODY, BLOCKS, BLOOM, CINDER, EMPTY, GRID, RUN, SLATE, SUNSHARD } from './config.js';
 import { createNoise, createRng, hashCell, mixNoise } from './random.js';
 
@@ -96,8 +97,7 @@ export function createWorld(seed) {
   // ------------------------------------------------------------------ columns
   /**
    * The highest solid cell in a column at or below `ceiling`. The default stops under the
-   * hanging island, so "the ground's surface" always means the near island, never a rock
-   * tooth or a lump of cinder overhead.
+   * hanging island, so "the ground's surface" always means the near island.
    */
   function topAt(x, z, ceiling = ROOF - 5) {
     if (!inCube(x, 0, z)) return -1;
@@ -106,10 +106,15 @@ export function createWorld(seed) {
   }
 
   // ------------------------------------------------------------------ shards
-  function addShard(x, y, z) {
+  /**
+   * Place a shard. `rim` marks one that hangs over the void — an islet or the far end of a
+   * cinder bridge — which the run pays a risk bonus for.
+   */
+  function addShard(x, y, z, rim = false) {
     if (!inCube(x, y, z)) return null;
+    if (read(x, y, z) === SUNSHARD) return null;
     store(x, y, z, SUNSHARD);
-    const shard = { x, y, z, gone: false };
+    const shard = { x, y, z, rim: Boolean(rim), gone: false };
     shards.push(shard);
     shardCells.set(slotOf(x, y, z), shard);
     return shard;
@@ -134,10 +139,10 @@ export function createWorld(seed) {
     for (let x = 0; x < SIDE; x += 1) {
       for (let z = 0; z < SIDE; z += 1) {
         const reach = Math.hypot(x - MID, z - MID);
-        const shoreEdge = 20 + mixNoise(coast, x * 0.1, z * 0.1) * 6.5;
+        const shoreEdge = 19.5 + mixNoise(coast, x * 0.1, z * 0.1) * 6;
         if (reach > shoreEdge) continue;
         const inland = 1 - reach / shoreEdge;
-        const swell = (mixNoise(roll, x * 0.062 + 11, z * 0.062 + 11) - 0.5) * 4.6 * (0.25 + inland * 0.75);
+        const swell = (mixNoise(roll, x * 0.062 + 11, z * 0.062 + 11) - 0.5) * 4.4 * (0.25 + inland * 0.75);
         const lip = inland * 1.4;
         const surface = FLOOR + Math.round(swell + lip);
         const skirt = 3 + Math.round(inland * 7 + (mixNoise(depth, x * 0.19 + 4, z * 0.19 + 4) - 0.5) * 3);
@@ -146,12 +151,12 @@ export function createWorld(seed) {
     }
   }
 
-  /** The inverted island: a slab whose flat underside is a floor once the sky turns over. */
+  /** The inverted island: a slab whose flat underside becomes a floor once the sky turns over. */
   function hangFarIsland(coast, thickness) {
     for (let x = 0; x < SIDE; x += 1) {
       for (let z = 0; z < SIDE; z += 1) {
         const reach = Math.hypot(x - MID, z - MID);
-        const shoreEdge = 17 + mixNoise(coast, x * 0.13 + 93, z * 0.13 + 93) * 5;
+        const shoreEdge = 16.5 + mixNoise(coast, x * 0.13 + 93, z * 0.13 + 93) * 5;
         if (reach > shoreEdge) continue;
         const inland = 1 - reach / shoreEdge;
         const depth = 2 + Math.round(inland * 8 + (mixNoise(thickness, x * 0.16 + 7, z * 0.16 + 7) - 0.5) * 2);
@@ -160,10 +165,7 @@ export function createWorld(seed) {
     }
   }
 
-  /**
-   * Cut a level terrace out of the middle of the near island and keep its columns clear, so
-   * the shrine and the first spawn always sit on clean stone whatever the noise did beneath.
-   */
+  /** Cut a level terrace from the middle of the near island and keep its columns clear. */
   function levelTerrace() {
     const samples = [];
     for (let dx = -3; dx <= 3; dx += 1) {
@@ -192,7 +194,7 @@ export function createWorld(seed) {
     return deck;
   }
 
-  /** A wide low cavern under the stone, with a two-by-two shaft down from the surface. */
+  /** A wide low cavern under the stone, with a shaft down from the surface. */
   function hollowCavern(rng, deck) {
     const cx = MID - 9;
     const cy = FLOOR - 7;
@@ -234,7 +236,7 @@ export function createWorld(seed) {
       }
     }
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       const x = cx + rng.int(-6, 6);
       const z = cz + rng.int(-6, 6);
       let floor = -1;
@@ -246,7 +248,6 @@ export function createWorld(seed) {
       }
       if (floor >= 0 && read(x, floor + 1, z) === EMPTY) store(x, floor + 1, z, BLOOM);
     }
-    if (!shardOnFloor(rng, cx, cy, cz, 7, 1, 7)) addShard(cx + 3, cy, cz - 2);
   }
 
   /** The spawn landmark: a plinth, four lamp pillars, two benches, and the first shard in view. */
@@ -264,18 +265,18 @@ export function createWorld(seed) {
     }
   }
 
-  /** Rock teeth under the far island and boulders on the near one. */
+  /** Rock teeth under the far island, boulders on the near one, and a few tall shards of slate. */
   function addScenery(rng) {
     for (let i = 0; i < 54; i += 1) {
       const angle = rng.between(0, Math.PI * 2);
-      const reach = rng.between(6, 20);
+      const reach = rng.between(5, 19);
       const x = Math.round(MID + Math.cos(angle) * reach);
       const z = Math.round(MID + Math.sin(angle) * reach);
       if (read(x, ROOF, z) !== SLATE) continue;
       const length = rng.int(1, reach > 12 ? 3 : 2);
       for (let k = 1; k <= length; k += 1) {
         if (read(x, ROOF - k, z) !== EMPTY) continue;
-        store(x, ROOF - k, z, k === length && rng.chance(0.16) ? BLOOM : SLATE);
+        store(x, ROOF - k, z, k === length && rng.chance(0.18) ? BLOOM : SLATE);
       }
     }
 
@@ -292,31 +293,60 @@ export function createWorld(seed) {
         store(x, top + k, z, SLATE);
         if (k === height && rng.chance(0.4)) store(x + 1, top + k, z, SLATE);
       }
-      if (rng.chance(0.35)) store(x, top + height + 1, z, BLOOM);
+      if (rng.chance(0.4)) store(x, top + height + 1, z, BLOOM);
     }
   }
 
-  /** A stepping-stone islet in the gap between the islands, with a shard on it. */
+  /** A stepping-stone islet in the gap between the islands, with a rim shard on it. */
   function floatIslet(ix, iy, iz, radius, rng) {
     for (let x = ix - radius; x <= ix + radius; x += 1) {
       for (let z = iz - radius; z <= iz + radius; z += 1) {
         if (Math.hypot(x - ix, z - iz) > radius) continue;
         store(x, iy, z, SLATE);
-        if (Math.hypot(x - ix, z - iz) < radius - 1 && rng.chance(0.4)) store(x, iy - 1, z, SLATE);
+        if (Math.hypot(x - ix, z - iz) < radius - 1 && rng.chance(0.45)) store(x, iy - 1, z, SLATE);
       }
     }
-    addShard(ix, iy + 1, iz);
-    store(ix + (rng.chance(0.6) ? 2 : -2), iy + 1, iz, BLOOM);
+    addShard(ix, iy + 1, iz, true);
+    store(ix + 2, iy + 1, iz, BLOOM);
     store(ix + 1, iy + 1, iz + 2, CINDER);
     store(ix - 1, iy + 1, iz - 2, CINDER);
   }
 
-  /** A slate pod hanging under the ceiling, with an amber heart you mine from below. */
+  /**
+   * A cinder bridge: a loose chain of rubble climbing out from the near island toward an
+   * islet, with a shard waiting at the far end. Cinder follows gravity, so the bridge is a
+   * ladder for exactly one tide; when the sky turns it pours away under your feet.
+   */
+  function cinderBridge(rng, fromX, fromZ, toX, toZ) {
+    const higher = rng.int(3, 5);
+    const steps = rng.int(7, 9);
+    let farY = -1;
+    let farX = toX;
+    let farZ = toZ;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const x = Math.round(fromX + (toX - fromX) * t);
+      const z = Math.round(fromZ + (toZ - fromZ) * t);
+      const groundY = topAt(x, z) + 1;
+      const lift = Math.round(Math.sin(t * Math.PI) * higher + t * higher);
+      const cellY = groundY > 0 ? (i === 0 ? groundY : groundY + lift) : 0;
+      if (cellY < 1 || cellY >= ROOF - 2) continue;
+      if (read(x, cellY, z) !== EMPTY) continue;
+      store(x, cellY, z, CINDER);
+      farY = cellY;
+      farX = x;
+      farZ = z;
+    }
+    // The shard hangs over the far end of the bridge, out past the island rim.
+    if (farY > 0 && read(farX, farY + 2, farZ) === EMPTY) addShard(farX, farY + 2, farZ, true);
+  }
+
+  /** A slate pod hanging under the ceiling, with an amber shard you mine from below. */
   function hangPod(px, pz, rng) {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      store(px + dx, ROOF - 1, pz + dz, rng.chance(0.25) ? BLOOM : SLATE);
+      store(px + dx, ROOF - 1, pz + dz, rng.chance(0.3) ? BLOOM : SLATE);
     }
-    if (shards.length < RUN.shards) addShard(px, ROOF - 1, pz);
+    addShard(px, ROOF - 1, pz);
   }
 
   /** A sunshard set into the far island's floor, visible from far below. */
@@ -337,7 +367,7 @@ export function createWorld(seed) {
 
   /** Loose cinder: pockets in the stone, stacks on the surface, clumps under the ceiling. */
   function sprinkleCinder(rng) {
-    for (let i = 0; i < 14; i += 1) {
+    for (let i = 0; i < 15; i += 1) {
       const x = MID + rng.int(-15, 15);
       const z = MID + rng.int(-15, 15);
       if (keptClear.has(`${x},${z}`)) continue;
@@ -353,7 +383,7 @@ export function createWorld(seed) {
       }
     }
 
-    for (let i = 0; i < 7; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       const x = MID + rng.int(-16, 16);
       const z = MID + rng.int(-16, 16);
       if (keptClear.has(`${x},${z}`)) continue;
@@ -363,20 +393,20 @@ export function createWorld(seed) {
       for (let k = 1; k <= height; k += 1) if (read(x, top + k, z) === EMPTY) store(x, top + k, z, CINDER);
     }
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       const angle = rng.between(0, Math.PI * 2);
       const reach = rng.between(8, 17);
       const x = Math.round(MID + Math.cos(angle) * reach);
       const z = Math.round(MID + Math.sin(angle) * reach);
       if (read(x, ROOF, z) !== SLATE || read(x, ROOF - 1, z) !== EMPTY) continue;
       store(x, ROOF - 1, z, CINDER);
-      if (rng.chance(0.6) && read(x + 1, ROOF - 1, z) === EMPTY) store(x + 1, ROOF - 1, z, CINDER);
+      if (rng.chance(0.65) && read(x + 1, ROOF - 1, z) === EMPTY) store(x + 1, ROOF - 1, z, CINDER);
     }
   }
 
   /** A little bloom across the near island: the only warm light in the dusk. */
   function sprinkleBloom(rng) {
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 13; i += 1) {
       const x = MID + rng.int(-16, 16);
       const z = MID + rng.int(-16, 16);
       if (keptClear.has(`${x},${z}`)) continue;
@@ -386,30 +416,32 @@ export function createWorld(seed) {
     }
   }
 
-  /** Four shards buried a course or two under the turf, spread around the near island. */
+  /** Three shards buried a course or two under the turf, spread around the near island. */
   function buryShards(rng) {
     let buried = 0;
-    for (let tries = 0; tries < 200 && buried < 4; tries += 1) {
+    for (let tries = 0; tries < 200 && buried < 3; tries += 1) {
       const angle = rng.between(0, Math.PI * 2);
-      const reach = rng.between(5, 17);
+      const reach = rng.between(5, 16);
       const x = Math.round(MID + Math.cos(angle) * reach);
       const z = Math.round(MID + Math.sin(angle) * reach);
       if (keptClear.has(`${x},${z}`)) continue;
       const top = topAt(x, z);
       if (top < FLOOR - 5 || read(x, top, z) !== SLATE) continue;
-      if (shards.some((s) => Math.hypot(s.x - x, s.z - z) < 4)) continue;
+      if (shards.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) continue;
       addShard(x, top - 1 - (buried % 2), z);
       buried += 1;
     }
   }
 
-  /** If any pocket came up short, finish the set on clean stone. */
+  /** If any pocket came up short, finish the set on clean stone, away from the others. */
   function topUpShards(rng) {
     let guard = 0;
-    while (shards.filter((shard) => !shard.gone).length < RUN.shards && guard < 400) {
+    while (shards.filter((shard) => !shard.gone).length < RUN.shards && guard < 500) {
       guard += 1;
-      const x = MID + rng.int(-13, 13);
-      const z = MID + rng.int(-13, 13);
+      const angle = rng.between(0, Math.PI * 2);
+      const reach = rng.between(7, 17);
+      const x = Math.round(MID + Math.cos(angle) * reach);
+      const z = Math.round(MID + Math.sin(angle) * reach);
       if (keptClear.has(`${x},${z}`)) continue;
       const top = topAt(x, z);
       if (top < 6 || read(x, top, z) !== SLATE) continue;
@@ -441,8 +473,13 @@ export function createWorld(seed) {
     addScenery(rng);
     buildShrine(deck);
 
+    // Two islets over the void, each with a rim shard on top.
     floatIslet(MID - 15, 31, MID + 13, 3, rng);
     floatIslet(MID + 14, 34, MID - 12, 3, rng);
+    // Cinder bridges climbing out to the far ends of the sky.
+    cinderBridge(rng, MID - 7, MID - 3, MID - 21, MID - 12);
+    cinderBridge(rng, MID + 7, MID + 3, MID + 21, MID + 13);
+    // Pods and ceiling-set shards, which only make sense with the sky turned over.
     hangPod(MID - 11, MID - 9, rng);
     hangPod(MID + 10, MID + 9, rng);
     shardInRoof(rng);
@@ -458,8 +495,8 @@ export function createWorld(seed) {
 
   // ------------------------------------------------------------------ loose rubble
   /**
-   * Loose cinder creeps one cell toward gravity a few times a second, so a collapse pours rather
-   * than teleports. The moves are returned so the renderer can raise dust where they fell.
+   * Loose cinder creeps one cell toward gravity a few times a second, so a collapse pours
+   * rather than teleports. The moves are returned so the renderer can raise dust where it fell.
    */
   function settle(dt, down) {
     settleWait += dt;
@@ -659,6 +696,7 @@ export function createWorld(seed) {
   return {
     cells,
     solid,
+    loose,
     shards,
     seed,
     get: read,
@@ -678,6 +716,7 @@ export function createWorld(seed) {
     nearestShard: closestShard,
     groundTop: topAt,
     remaining: left,
+    looseCount: () => loose.size,
     get version() {
       return revision;
     },

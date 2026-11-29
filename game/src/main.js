@@ -72,6 +72,7 @@ canvas.addEventListener('click', () => {
   const mode = game.run.mode;
   if (mode === TITLE || mode === WON || mode === LOST) {
     audio.unlock();
+    audio.setTide(1);
     game.begin();
     input.resetLook();
     input.lock();
@@ -101,6 +102,7 @@ function hear(event) {
     case 'step': audio.step(); break;
     case 'land': if (event.speed > 4) audio.land(); break;
     case 'pickup': audio.pickup(); break;
+    case 'bonus': audio.bonus(); break;
     case 'flip':
       audio.flip();
       audio.setTide(game.run.down);
